@@ -1,0 +1,132 @@
+
+private lemma cut_unique {a : Letter} {u v r s : List Letter} (hu : Away a u) (hv : Away a v)
+    (h : u ++ a :: r = v ++ a :: s) : u = v ∧ r = s := by
+  have common {u v r s : List Letter} (hv : Away a v) (hu : Away a u)
+      (h : u ++ a :: r = v ++ a :: s) (hpre : u <+: v) : u = v ∧ r = s := by
+    obtain ⟨t,rfl⟩ := hpre
+    simp only [List.append_assoc,List.append_cancel_left_eq] at h
+    cases t with
+    | nil => exact ⟨by simp, by simpa using h⟩
+    | cons b t =>
+      have eq : a = b := (List.cons.inj h).1
+      subst b
+      exact (hv.2 u a t rfl hu.1 rfl).elim
+  by_cases hle : u.length ≤ v.length
+  · apply common hv hu h
+    exact (List.isPrefix_append_of_length hle).mp ⟨a :: r, h.symm⟩
+  · have hvu : v.length ≤ u.length := by omega
+    have ⟨e₁,e₂⟩ := common hu hv h.symm
+      ((List.isPrefix_append_of_length hvu).mp ⟨a :: s,h⟩)
+    exact ⟨e₁.symm,e₂.symm⟩
+
+-- A branch goes around one 3-cycle, with excursions into the other direction
+-- allowed at each of its two intermediate vertices.
+def branch (a : Letter) (u v : List Letter) : List Letter :=
+  a :: (u ++ a :: (v ++ [a]))
+
+private lemma branch_append (a : Letter) (u v r : List Letter) :
+    branch a u v ++ r = a :: (u ++ a :: (v ++ a :: r)) := by
+  simp [branch,List.append_assoc]
+
+private lemma branch_unique {a : Letter} {u v u' v' r r' : List Letter}
+    (hu : Away a u) (hv : Away a v) (hu' : Away a u') (hv' : Away a v')
+    (h : branch a u v ++ r = branch a u' v' ++ r') : u = u' ∧ v = v' ∧ r = r' := by
+  simp only [branch_append,List.cons.injEq,true_and] at h
+  obtain ⟨e₁,e⟩ := cut_unique hu hu' h
+  have ⟨e₂,e₃⟩ := cut_unique hv hv' e
+  exact ⟨e₁,e₂,e₃⟩
+
+lemma branch_closed {a : Letter} {u v : List Letter} (hu : Away a u) (hv : Away a v) :
+    Closed (branch a u v) := by
+  unfold Closed branch
+  rw [run_cons,run_append,run_cons,run_append]
+  change run (push (run [a] u) a) v |> (fun s => run s [a]) = []
+  simp only [away_frame hu [],show push [a] a = [a,a] from rfl,away_frame hv [a],run_singleton]
+  simp [push]
+
+lemma branch_excursion {a : Letter} {u v : List Letter} (hu : Away a u) (hv : Away a v) :
+    Excursion a (branch a u v) := by
+  refine ⟨rfl, branch_closed hu hv, ?_⟩
+  intro p q h hp hq hc
+  obtain ⟨b,t,rfl⟩ := List.exists_cons_of_ne_nil hp
+  have eq : a = b := by simpa [branch] using congrArg List.head? h
+  subst b
+  obtain ⟨u',v',r,he,hu',hv',hr⟩ := first_excursion hc
+  have ep : a :: t = branch a u' v' ++ r := by rw [he,branch_append]
+  have hh : branch a u v ++ [] = branch a u' v' ++ (r ++ q) := by
+    simpa only [List.append_nil,←List.append_assoc,←ep] using h
+  have eq' := (branch_unique hu hv hu' hv' hh).2.2
+  exact hq (List.append_eq_nil_iff.mp eq'.symm).2
+
+lemma excursion_branch {a : Letter} {w : List Letter} (h : Excursion a w) :
+    ∃ u v, Away a u ∧ Away a v ∧ w = branch a u v := by
+  cases w with
+  | nil => simp [Excursion] at h
+  | cons b t =>
+    have eq : b = a := by simpa using h.1
+    subst b
+    obtain ⟨u,v,r,he,hu,hv,hr⟩ := first_excursion h.2.1
+    have es : a :: t = branch a u v ++ r := by rw [he,branch_append]
+    have er : r = [] := by
+      by_contra hn
+      exact h.2.2 _ _ es (by simp [branch]) hn (branch_closed hu hv)
+    exact ⟨u,v,hu,hv,by simpa [er] using es⟩
+
+lemma excursion_prefix {a b : Letter} {u v : List Letter} (hu : Excursion a u)
+    (hv : Excursion b v) (h : u <+: v) : u = v := by
+  obtain ⟨r,rfl⟩ := h
+  by_cases hr : r = []
+  · simp [hr]
+  · have hn : u ≠ [] := by intro h; simpa [h] using hu.1
+    exact (hv.2.2 u r rfl hn hr hu.2.1).elim
+
+lemma take_first {w : List Letter} (h : Closed w) (hn : w ≠ []) :
+    ∃ a u v, Excursion a u ∧ Closed v ∧ w = u ++ v := by
+  obtain ⟨a,t,rfl⟩ := List.exists_cons_of_ne_nil hn
+  obtain ⟨u,v,r,he,hu,hv,hr⟩ := first_excursion h
+  exact ⟨a,branch a u v,r,branch_excursion hu hv,hr,by rw [he,branch_append]⟩
+
+lemma allowed_excursion {a b : Letter} {u v : List Letter} (he : Excursion b u) :
+    Allowed a (u ++ v) ↔ b ≠ a ∧ Allowed a v := by
+  have hn : u ≠ [] := by intro h; simpa [h] using he.1
+  constructor
+  · intro h
+    refine ⟨?_,?_⟩
+    · obtain ⟨c,t,rfl⟩ := List.exists_cons_of_ne_nil hn
+      have hc : c = b := by simpa using he.1
+      subst c
+      exact h [] b (t ++ v) rfl rfl
+    · intro p c q eq hp
+      exact h (u ++ p) c q (by simp [eq,List.append_assoc])
+        (by rw [run_append,show run [] u = [] from he.2.1,hp])
+  · rintro ⟨hba,hv⟩ p c q h hp
+    by_cases hlen : u.length ≤ p.length
+    · have pref : u <+: p := (List.isPrefix_append_of_length hlen).mp ⟨v,h⟩
+      obtain ⟨t,rfl⟩ := pref
+      simp only [List.append_assoc,List.append_cancel_left_eq] at h
+      rw [run_append,show run [] u = [] from he.2.1] at hp
+      exact hv t c q h hp
+    · have small : (p ++ [c]).length ≤ u.length := by simp; omega
+      have pref : p ++ [c] <+: u := (List.isPrefix_append_of_length small).mp
+        ⟨q,by simpa [List.append_assoc] using h⟩
+      obtain ⟨t,ht⟩ := pref
+      have e : u = p ++ c :: t := by simpa [List.append_assoc] using ht
+      have ep : p = [] := by
+        by_contra hn'
+        exact he.2.2 p (c :: t) e hn' (by simp) hp
+      simp [ep,e] at he
+      exact he.1 ▸ hba
+
+lemma closed_append {u v : List Letter} (hu : Closed u) (hv : Closed v) : Closed (u ++ v) := by
+  unfold Closed at *
+  rwa [run_append,hu]
+
+lemma closed_triples {w : List Letter} (h : Closed w) : 3 ∣ w.length := by
+  have h' := empty_built h
+  induction h' with
+  | refl => simp
+  | tail _ step ih =>
+    obtain ⟨p,q,c,rfl,rfl⟩ := step
+    have hlen : (p ++ [c,c,c] ++ q).length = (p ++ q).length + 3 := by simp; omega
+    rw [hlen]
+    exact dvd_add ih (dvd_refl 3)

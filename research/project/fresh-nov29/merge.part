@@ -1,0 +1,38 @@
+private def merge : ℕ → List ℕ → List ℕ → List ℕ
+  | 0, xs, ys => xs ++ ys
+  | _+1, [], ys => ys
+  | _+1, xs, [] => xs
+  | k+1, x :: xs, y :: ys =>
+    if x ≤ y then x :: merge k xs (y :: ys) else y :: merge k (x :: xs) ys
+
+private theorem merge_perm (k : ℕ) (xs ys : List ℕ) :
+    (merge k xs ys).Perm (xs ++ ys) := by
+  induction k generalizing xs ys with
+  | zero => simp [merge]
+  | succ k ih =>
+    cases xs with
+    | nil => simp [merge]
+    | cons x xs =>
+      cases ys with
+      | nil => simp [merge]
+      | cons y ys =>
+        simp only [merge]
+        split
+        · exact (ih xs (y :: ys)).cons x
+        · exact ((ih (x :: xs) ys).cons y).trans (List.perm_middle.symm)
+
+private def sort : ℕ → List ℕ → List ℕ
+  | 0, xs => xs
+  | k+1, xs =>
+    let m := xs.length / 2
+    merge xs.length (sort k (xs.take m)) (sort k (xs.drop m))
+
+private theorem sort_perm (k : ℕ) (xs : List ℕ) : (sort k xs).Perm xs := by
+  induction k generalizing xs with
+  | zero => simp [sort]
+  | succ k ih =>
+    simp only [sort]
+    refine (merge_perm _ _ _).trans ?_
+    simpa only [List.take_append_drop] using (ih (xs.take (xs.length / 2))).append
+      (ih (xs.drop (xs.length / 2)))
+

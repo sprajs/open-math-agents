@@ -1,0 +1,135 @@
+
+/-- The vertices of the order-k graph are length-k words, and its edges are
+length-(k+1) words with prefix and suffix as the incidence endpoints. -/
+def Word (k : ℕ) := {w : List Bool // w.length = k}
+
+noncomputable def wordEquiv (k : ℕ) : (Fin k → Bool) ≃ Word k where
+  toFun f := ⟨List.ofFn f, by simp⟩
+  invFun w := fun i => w.1.get ⟨i, by rw [w.2]; exact i.isLt⟩
+  left_inv f := by funext i; simp
+  right_inv w := by
+    apply Subtype.ext
+    apply List.ext_get (by simp [w.2])
+    intro n h₁ h₂
+    simp
+
+noncomputable instance (k : ℕ) : Fintype (Word k) :=
+  Fintype.ofEquiv _ (wordEquiv k)
+
+instance (k : ℕ) : Inhabited (Word k) := ⟨⟨List.replicate k false,by simp⟩⟩
+
+lemma card_word (k : ℕ) : Fintype.card (Word k) = 2^k := by
+  simpa using (Fintype.card_congr (wordEquiv k)).symm
+
+def prefix {k : ℕ} (w : Word (k+1)) : Word k :=
+  ⟨w.1.take k, by simp [w.2]⟩
+
+def suffix {k : ℕ} (w : Word (k+1)) : Word k :=
+  ⟨w.1.tail, by simp [w.2]⟩
+
+def snoc {k : ℕ} (u : Word k) (b : Bool) : Word (k+1) :=
+  ⟨u.1 ++ [b], by simp [u.2]⟩
+
+def prepend {k : ℕ} (b : Bool) (u : Word k) : Word (k+1) :=
+  ⟨b :: u.1, by simp [u.2]⟩
+
+lemma prefix_snoc {k : ℕ} (u : Word k) (b : Bool) : prefix (snoc u b) = u := by
+  apply Subtype.ext
+  change (u.1 ++ [b]).take k = u.1
+  rw [←u.2,List.take_left]
+
+lemma suffix_prepend {k : ℕ} (u : Word k) (b : Bool) : suffix (prepend b u) = u := rfl
+
+lemma word_snoc {k : ℕ} (w : Word (k+1)) :
+    w = snoc (prefix w) (w.1.getLastD false) := by
+  apply Subtype.ext
+  have hlen := w.2
+  obtain ⟨l,b,he⟩ := List.exists_eq_append_cons_of_ne_nil (show w.1 ≠ [] by intro h; simp [h] at hlen)
+  -- The decomposition supplied by the last element is unique.
+  have h : w.1.dropLast ++ [w.1.getLastD false] = w.1 := by
+    cases h : w.1 with
+    | nil => simp
+    | cons b bs =>
+      simpa [List.getLastD_eq_getLast] using List.dropLast_append_getLast (show b::bs ≠ [] by simp)
+  change w.1 = w.1.take k ++ [w.1.getLastD false]
+  rw [←List.dropLast_eq_take,hlen]
+  simpa using h.symm
+
+lemma word_prepend {k : ℕ} (w : Word (k+1)) :
+    w = prepend (w.1.headD false) (suffix w) := by
+  apply Subtype.ext
+  change w.1 = w.1.headD false :: w.1.tail
+  cases h : w.1 with
+  | nil => have := w.2; simp [h] at this
+  | cons b u => rfl
+
+lemma snoc_bit {k : ℕ} (u : Word k) (b : Bool) :
+    (snoc u b).1.getLastD false = b := by simp [snoc,List.getLastD]
+
+lemma prepend_bit {k : ℕ} (u : Word k) (b : Bool) :
+    (prepend b u).1.headD false = b := rfl
+
+lemma balanced (k : ℕ) (u : Word k) : degree (@prefix k) u = degree (@suffix k) u := by
+  classical
+  have left : degree (@prefix k) u = (Finset.univ : Finset Bool).card := by
+    symm
+    unfold degree
+    apply Finset.card_bij (fun b _ => snoc u b)
+    · intro b _
+      simp [prefix_snoc]
+    · intro b _ c _ h
+      simpa only [snoc_bit] using congrArg (fun w : Word (k+1) => w.1.getLastD false) h
+    · intro w hw
+      refine ⟨w.1.getLastD false,Finset.mem_univ _,?_⟩
+      rw [←(Finset.mem_filter.mp hw).2]
+      exact (word_snoc w).symm
+  have right : degree (@suffix k) u = (Finset.univ : Finset Bool).card := by
+    symm
+    unfold degree
+    apply Finset.card_bij (fun b _ => prepend b u)
+    · intro b _
+      simp [suffix_prepend]
+    · intro b _ c _ h
+      simpa only [prepend_bit] using congrArg (fun w : Word (k+1) => w.1.headD false) h
+    · intro w hw
+      refine ⟨w.1.headD false,Finset.mem_univ _,?_⟩
+      rw [←(Finset.mem_filter.mp hw).2]
+      exact (word_prepend w).symm
+  exact left.trans right.symm
+
+lemma reachable (k : ℕ) (u v : Word k) : ∃ walk, Walk (@prefix k) (@suffix k) u v walk := by
+  have feed (u : Word k) (l : List Bool) :
+      ∃ v : Word k, (∃ walk, Walk (@prefix k) (@suffix k) u v walk) ∧
+        v.1 = (u.1 ++ l).drop l.length := by
+    induction l generalizing u with
+    | nil => exact ⟨u,⟨[],rfl⟩,by simp⟩
+    | cons b l ih =>
+      let e := snoc u b
+      obtain ⟨v,⟨es,hw⟩,eq⟩ := ih (suffix e)
+      refine ⟨v,⟨e::es,prefix_snoc u b,hw⟩,?_⟩
+      rw [eq]
+      change ((u.1++[b]).tail++l).drop l.length = _
+      rw [←List.tail_append_of_ne_nil (by simp : u.1++[b] ≠ []), List.drop_tail,List.append_assoc]
+      rfl
+  obtain ⟨w,hw,eq⟩ := feed u v.1
+  have e : w=v := by
+    apply Subtype.ext
+    rw [eq,←u.2 ▸ v.2]
+    exact List.drop_append_length u.1 v.1
+  exact e ▸ hw
+
+lemma euler (k : ℕ) :
+    ∃ s t : Word k, ∃ es : List (Word (k+1)),
+      Walk (@prefix k) (@suffix k) s t es ∧ es.Nodup ∧ ∀ e, e ∈ es := by
+  classical
+  let u : Word k := default
+  obtain ⟨s,t,es,hw,nd,hlen,_⟩ := extend_to (@prefix k) (@suffix k) (balanced k) (reachable k)
+    (s := u) (t := u) (l := []) rfl List.nodup_nil (Fintype.card (Word (k+1))) (by simp)
+  refine ⟨s,t,es,hw,nd,?_⟩
+  have he : es.toFinset = Finset.univ := by
+    apply Finset.eq_of_subset_of_card_le (Finset.subset_univ _)
+    rw [List.toFinset_card_of_nodup nd,Finset.card_univ]
+    simpa using hlen.ge
+  intro e
+  exact List.mem_toFinset.mp (by rw [he]; simp)
+

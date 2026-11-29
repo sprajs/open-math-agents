@@ -1,0 +1,57 @@
+private theorem closeInterior (S : Nat → Prop) (bound157 : ∀ x, S x → x ≤ 157)
+    (hn : NoTriple S) (hm : LineMeets 158 S)
+    (h75 : S 75) (blues : ∀ i, 76 ≤ i → i ≤ 81 → ¬S i) : False := by
+  have bound (x : Nat) (hx : S x) : x ≤ 160 := by have := bound157 x hx; omega
+  have good := mark_good (R := S) hn h75 (by decide)
+  have seedGood : (s0.1.1) = mark 75 := by decide +kernel
+  have allowed : ∀ i : Fin 158, ¬(76 ≤ i.val ∧ i.val ≤ 81) →
+      s0.1.2.testBit (5*i.val) = true := by decide +kernel
+  have start (x : Nat) (hx : S x) : s0.1.2.testBit (5*x) = true := by
+    apply allowed ⟨x,by have := bound157 x hx; omega⟩
+    intro hi
+    exact blues x hi.1 hi.2 hx
+  apply h0 S bound hn (hits_of hm)
+  · rw [seedGood]
+    exact good
+  · exact start
+
+end OMA.Green14Isolated78
+
+open OMA.Green14Isolated78 in
+set_option maxHeartbeats 0 in
+set_option maxRecDepth 8000 in
+theorem OMA.solution : OMA.R_Green14_W_3_13_R1_H2_R1.H1 := by
+  intro c anchor blues
+  by_contra no
+  let S : Nat → Prop := fun x => x < 158 ∧ c (x+1) = true
+  have bound : ∀ x, S x → x ≤ 157 := fun x hx => by exact Nat.le_of_lt_succ hx.1
+  have hn : NoTriple S := by
+    intro a d hd hfirst hmiddle hlast
+    apply no
+    refine ⟨true, a+1, d, by omega, hd, by change a+1+2*d<159; have := hlast.1; omega, ?_⟩
+    intro t ht
+    change t.val ≤ 2 at ht
+    have choices : t.val = 0 ∨ t.val = 1 ∨ t.val = 2 := by omega
+    rcases choices with he | he | he
+    · simpa [he, S] using hfirst.2
+    · simpa [he, S, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hmiddle.2
+    · simpa [he, S, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hlast.2
+  have hm : LineMeets 158 S := by
+    intro a d hd hb
+    by_contra! absent
+    apply no
+    refine ⟨false, a+1, d, by omega, hd, by change a+1+12*d<159; omega, ?_⟩
+    intro t ht
+    change t.val ≤ 12 at ht
+    have ht158 : a + t.val*d < 158 := by
+      have := Nat.mul_le_mul_right d ht
+      omega
+    have hc : c (a+t.val*d+1) ≠ true := by
+      intro he
+      exact absent t.val ht ⟨ht158, he⟩
+    simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using Bool.eq_false_iff.mpr hc
+  apply closeInterior S bound hn hm
+  · exact ⟨by decide, anchor⟩
+  · intro i hi hj hs
+    have hblue := blues (i+1) (by omega) (by omega)
+    exact Bool.false_ne_true (hblue.symm.trans hs.2)

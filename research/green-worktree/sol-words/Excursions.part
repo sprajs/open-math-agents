@@ -1,0 +1,115 @@
+
+-- When the stack is empty, a restricted word can start only with the other letter.
+def Allowed (a : Letter) (w : List Letter) : Prop :=
+  ∀ p c q, w = p ++ c :: q → run [] p = [] → c ≠ a
+
+def Closed (w : List Letter) : Prop := run [] w = []
+
+def Away (a : Letter) (w : List Letter) : Prop := Closed w ∧ Allowed a w
+
+def Excursion (a : Letter) (w : List Letter) : Prop :=
+  w.head? = some a ∧ Closed w ∧
+    ∀ p q : List Letter, w = p ++ q → p ≠ [] → q ≠ [] → ¬ Closed p
+
+lemma next_frame {a d : Letter} (p s : List Letter)
+    (h : (p ++ [d]).getLast? ≠ some a) :
+    push ((p ++ [d]) ++ a :: s) d = push (p ++ [d]) d ++ a :: s := by
+  cases p with
+  | nil =>
+    have hd : d ≠ a := by simpa using h
+    simp [push,hd]
+  | cons b p =>
+    cases p <;> simp [push, List.append_assoc, apply_ite (fun t => t ++ a :: s)]
+
+lemma push_frame (u s : List Letter) (a c : Letter) (h : u.getLast? ≠ some a)
+    (hc : u = [] → c ≠ a) :
+    push (u ++ a :: s) c = push u c ++ a :: s := by
+  cases u with
+  | nil => cases s <;> simp [push,hc rfl]
+  | cons x xs =>
+    cases xs with
+    | nil =>
+      have hx : x ≠ a := by simpa using h
+      by_cases he : c = x
+      · subst c
+        simp [push,hx]
+      · simp [push,he]
+    | cons y ys =>
+      simp only [List.cons_append, push]
+      split <;> rfl
+
+lemma push_last {u : List Letter} {c a : Letter} (h : u.getLast? ≠ some a)
+    (hc : u = [] → c ≠ a) :
+    (push u c).getLast? ≠ some a := by
+  cases u with
+  | nil => simpa [push] using hc rfl
+  | cons x xs =>
+    cases xs with
+    | nil => simpa [push] using h
+    | cons y ys =>
+      cases ys with
+      | nil => by_cases eq : c = x ∧ c = y <;> simp_all [push]
+      | cons z zs =>
+        by_cases eq : c = x ∧ c = y <;> simpa [push,eq] using h
+
+lemma run_cons (s : List Letter) (c : Letter) (w : List Letter) :
+    run s (c :: w) = run (push s c) w := rfl
+
+lemma run_singleton (s : List Letter) (c : Letter) :
+    run s [c] = push s c := rfl
+
+lemma allowed_prefix {a : Letter} {u v : List Letter} (h : Allowed a (u ++ v)) :
+    Allowed a u := by
+  intro p c q eq hp
+  exact h p c (q ++ v) (by simp [eq,List.append_assoc]) hp
+
+lemma lift_run {a : Letter} (s : List Letter) {w : List Letter} (h : Allowed a w) :
+    run (a :: s) w = run [] w ++ a :: s ∧ (run [] w).getLast? ≠ some a := by
+  induction w using List.reverseRecOn with
+  | nil => simp [run]
+  | append_singleton w c ih =>
+    obtain ⟨eq, last⟩ := ih (allowed_prefix h)
+    have hc (he : run [] w = []) : c ≠ a := h w c [] rfl he
+    simp only [run_append, run_singleton, eq]
+    exact ⟨push_frame _ _ _ _ last hc, push_last last hc⟩
+
+lemma first_cut {a : Letter} {w : List Letter} (h : ¬ Allowed a w) :
+    ∃ p q : List Letter, w = p ++ a :: q ∧ Away a p := by
+  classical
+  unfold Allowed at h
+  push Not at h
+  obtain ⟨p,q,c,eq,hp,rfl⟩ := h
+  let P (n : ℕ) := ∃ p q : List Letter, w = p ++ a :: q ∧ Closed p ∧ p.length = n
+  have hex : ∃ n, P n := ⟨p.length,p,q,eq,hp,rfl⟩
+  obtain ⟨u,v,he,hu,hul⟩ := Nat.find_spec hex
+  refine ⟨u,v,he,hu,?_⟩
+  intro p c q eq hp hc
+  subst c
+  have hlt : p.length < Nat.find hex := by rw [←hul,eq]; simp
+  apply Nat.find_min hex hlt
+  exact ⟨p,q ++ a :: v,by simp [he,eq,List.append_assoc],hp,rfl⟩
+
+lemma returning_cut {a : Letter} {s w : List Letter}
+    (h : run (a :: s) w = []) :
+    ∃ p q : List Letter, w = p ++ a :: q ∧ Away a p := by
+  apply first_cut
+  intro allowed
+  rw [(lift_run s allowed).1] at h
+  simpa using h
+
+lemma away_frame {a : Letter} {p : List Letter} (h : Away a p) (s : List Letter) :
+    run (a :: s) p = a :: s := by
+  simp [(lift_run s h.2).1,h.1]
+
+lemma first_excursion {a : Letter} {w : List Letter} (h : Closed (a :: w)) :
+    ∃ u v r, w = u ++ a :: (v ++ a :: r) ∧ Away a u ∧ Away a v ∧ Closed r := by
+  change run [a] w = [] at h
+  obtain ⟨u,w',rfl,hu⟩ := returning_cut h
+  have h' : run [a,a] w' = [] := by
+    simpa only [run_append,away_frame hu [], run_cons,show push [a] a = [a,a] from rfl] using h
+  obtain ⟨v,r,rfl,hv⟩ := returning_cut h'
+  have h'' : Closed r := by
+    unfold Closed
+    simpa only [run_append,away_frame hv [a],run_cons,show push [a,a] a = [] from by simp [push]]
+      using h'
+  exact ⟨u,v,r,rfl,hu,hv,h''⟩

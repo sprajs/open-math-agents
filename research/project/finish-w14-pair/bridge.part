@@ -1,0 +1,44 @@
+private lemma forceKnown (rs bs : List Nat) (root : Closed (initialCase rs bs))
+    (c : Nat → Bool) (red : ∀ p ∈ rs, Red c p)
+    (blue : ∀ p ∈ bs, ¬ Red c p) : Goal 180 c := by
+  by_contra hn
+  exact root c hn (clearFits bs _ (paintFits hn rs initial (initialFits c) red) blue)
+
+private theorem proveTarget
+    (first : Closed (initialCase [87,95] [88,89,90,91,92,93,94]))
+    (second : Closed (initialCase [88,97] [89,90,91,92,93,94,95,96])) :
+    OMA.R_Green14_W_3_14_R1_H1_R1_H2_R2.H4 := by
+  intro c p choices anchor red gap
+  rcases choices with rfl | rfl
+  · have h : Goal 180 (fun i => c (1+i)) := by
+      apply forceKnown [87,95] [88,89,90,91,92,93,94] first
+      · intro i hi
+        simp only [List.mem_cons,List.mem_nil_iff,or_false] at hi
+        rcases hi with rfl | rfl
+        · exact ⟨by decide, anchor⟩
+        · exact ⟨by decide, red⟩
+      · intro i hi hred
+        have bounds : 87 < i ∧ i < 95 := by
+          simp only [List.mem_cons,List.mem_nil_iff,or_false] at hi
+          omega
+        exact Bool.false_ne_true ((gap (1+i) (by omega) (by omega)).symm.trans hred.2)
+    obtain ⟨b,a,d,hd,hbound,hcolors⟩ := h
+    refine ⟨b,1+a,d,hd,?_,?_⟩
+    · change a + (if b then 2 else 13)*d < 180 at hbound
+      omega
+    · intro t ht
+      simpa only [Nat.add_assoc] using hcolors t ht
+  · have h : Goal 180 c := by
+      apply forceKnown [88,97] [89,90,91,92,93,94,95,96] second
+      · intro i hi
+        simp only [List.mem_cons,List.mem_nil_iff,or_false] at hi
+        rcases hi with rfl | rfl
+        · exact ⟨by decide, anchor⟩
+        · exact ⟨by decide, red⟩
+      · intro i hi hred
+        have bounds : 88 < i ∧ i < 97 := by
+          simp only [List.mem_cons,List.mem_nil_iff,or_false] at hi
+          omega
+        exact Bool.false_ne_true ((gap i bounds.1 bounds.2).symm.trans hred.2)
+    obtain ⟨b,a,d,hd,hbound,hcolors⟩ := h
+    exact ⟨b,a,d,hd,Nat.lt_trans hbound (by decide),hcolors⟩

@@ -1,0 +1,75 @@
+abbrev Series := PowerSeries ℚ
+
+private lemma geometric_eq : (1-X)*Geometric = X := by
+  apply PowerSeries.ext
+  intro n
+  rw [sub_mul,one_mul, map_sub, ← pow_one (X : Series), PowerSeries.coeff_X_pow_mul']
+  rw [pow_one]
+  rcases n with _|n
+  · simp [Geometric,PowerSeries.coeff_X]
+  · cases n <;> simp [Geometric,PowerSeries.coeff_X]
+
+private lemma excursion_zero (a : Letter) : PowerSeries.constantCoeff (series (Excursion a)) = 0 := by
+  rw [←PowerSeries.coeff_zero_eq_constantCoeff_apply]
+  have h : words (Excursion a) 0 = ∅ := by
+    ext w
+    simp only [mem_words,Finset.notMem_empty,iff_false]
+    rintro ⟨hl,hw⟩
+    have he : w = [] := by simpa using hl
+    simpa [he,Excursion] using hw
+  simp [series,h]
+
+private lemma series_equations :
+    ∃ U : Series, PowerSeries.constantCoeff U = 0 ∧
+      U*(1-U)^2 = X ∧ (1-2*U)*(OMA.S_oeis_a321032.A + Geometric) = U := by
+  let U := series (Excursion 0)
+  let B := series (Away 0)
+  let T := series Closed
+  refine ⟨U,excursion_zero 0, ?_, ?_⟩
+  · have b : B = 1 + U*B := by
+      simpa only [← excursion_equal] using away_series (show (0 : Letter) ≠ 1 by decide)
+    have u : U = X * B^2 := series_branch 0
+    have h : B*(1-U) = 1 := by linear_combination b
+    calc U*(1-U)^2 = X*(B*(1-U))^2 := by rw [u]; ring
+      _ = X := by rw [h]; ring
+  · have t : T = 1 + (U+U)*T := by
+      have th := closed_series
+      rw [primitive_series,←excursion_equal] at th
+      exact th
+    have t' : T = 1+2*Geometric+2*OMA.S_oeis_a321032.A := by
+      simpa only [series_a] using closed_series_count
+    have h' : (2 : Series) * ((1-2*U)*(OMA.S_oeis_a321032.A + Geometric)) = 2*U := by
+      rw [t'] at t
+      linear_combination t
+    exact mul_left_cancel₀ (by norm_num : (2 : Series) ≠ 0) h'
+
+private lemma cubic_of_equations (u A G : Series) (hu0 : PowerSeries.constantCoeff u = 0)
+    (hu : u*(1-u)^2 = X) (hf : (1-2*u)*(A+G) = u) (hg : (1-X)*G = X) :
+    (1-X)^3*(1-8*X)*A^3 + (1-X)^2*(2-11*X-12*X^2)*A^2 +
+      (1-X)*(1-4*X-12*X^2-6*X^3)*A = X^2*(3+3*X+X^2) := by
+  let t : Series := 1-2*u
+  let b : Series := (1-X)*A
+  have ht : t ≠ 0 := by
+    intro ht
+    have eq := congrArg PowerSeries.constantCoeff ht
+    simp [t,hu0] at eq
+  have hb : t*b = (1-X)*u - t*X := by
+    change t*(A+G) = u at hf
+    dsimp [b]
+    linear_combination (1-X)*hf - t*hg
+  have hc : (1-8*X)*b^3+(2-11*X-12*X^2)*b^2+(1-4*X-12*X^2-6*X^3)*b =
+      X^2*(3+3*X+X^2) := by
+    apply mul_left_cancel₀ (pow_ne_zero 3 ht)
+    calc
+      _ = (1-8*X)*(t*b)^3+(2-11*X-12*X^2)*t*(t*b)^2+
+          (1-4*X-12*X^2-6*X^3)*t^2*(t*b) := by ring
+      _ = _ := by rw [hb,←hu]; dsimp [t]; ring
+  linear_combination (norm := ring_nf) hc
+
+private lemma generating_function :
+    let A := OMA.S_oeis_a321032.A
+    (1-X)^3*(1-8*X)*A^3 + (1-X)^2*(2-11*X-12*X^2)*A^2 +
+      (1-X)*(1-4*X-12*X^2-6*X^3)*A = X^2*(3+3*X+X^2) := by
+  obtain ⟨u,hu0,hu,hf⟩ := series_equations
+  exact cubic_of_equations u _ _ hu0 hu hf geometric_eq
+

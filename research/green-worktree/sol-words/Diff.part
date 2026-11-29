@@ -1,0 +1,163 @@
+
+private noncomputable def D (f : Series) : Series := PowerSeries.derivative ℚ f
+
+private lemma d_sub (f g : Series) : D (f-g) = D f-D g := map_sub _ _ _
+private lemma d_mul (f g : Series) : D (f*g) = f*D g+g*D f := by
+  simp [D,Derivation.leibniz,smul_eq_mul]
+private lemma d_one : D 1 = 0 := PowerSeries.derivative_one
+private lemma d_two : D 2 = 0 := by
+  rw [show (2 : Series) = 1+1 from by ring]
+  simp [D,PowerSeries.derivative_one]
+private lemma d_three : D 3 = 0 := by
+  rw [show (3 : Series) = 1+1+1 from by ring]
+  simp [D,PowerSeries.derivative_one]
+private lemma d_X : D X = 1 := PowerSeries.derivative_X
+
+private noncomputable def E (f : Series) : Series := X * D f
+
+private noncomputable def op (f : Series) : Series :=
+  (4*E (E f)-2*E f) -
+  X*(71*E (E f)+30*E f+7*f) +
+  X^2*(393*E (E f)+399*E f+114*f) -
+  X^3*(648*E (E f)+648*E f+144*f)
+
+private lemma op_expand (f : Series) :
+    op f = X^2*(4-71*X+393*X^2-648*X^3)*D (D f) +
+      X*(2-101*X+792*X^2-1296*X^3)*D f +
+      (-7*X+114*X^2-144*X^3)*f := by
+  unfold op E
+  rw [d_mul,d_X]
+  ring
+
+private lemma op_of_equations (u f : Series) (hu0 : PowerSeries.constantCoeff u = 0)
+    (hu : u*(1-u)^2 = X) (hf : (1-2*u)*f = u) :
+    op f = 2*X*(1-30*X+36*X^2) := by
+  let t : Series := 1-2*u
+  let v : Series := (1-u)*(1-3*u)
+  let k : Series := 12*u^2-15*u+4
+  let y : Series := t^2*v
+  let z : Series := t^3*v^3
+  have ht0 : PowerSeries.constantCoeff t = 1 := by simp [t,hu0]
+  have hv0 : PowerSeries.constantCoeff v = 1 := by simp [v,hu0]
+  have ht : t ≠ 0 := by
+    intro h
+    rw [h, map_zero] at ht0
+    exact zero_ne_one ht0
+  have hz : z ≠ 0 := by
+    intro h
+    have hh := congrArg PowerSeries.constantCoeff h
+    simp [z,ht0,hv0] at hh
+  have hdU : v*D u = 1 := by
+    have h := congrArg D hu
+    rw [pow_two,d_mul,d_mul,d_sub,d_one,d_X] at h
+    dsimp [v]
+    linear_combination h
+  have htD : D t = -2*D u := by
+    dsimp [t]
+    rw [d_sub,d_mul,d_one,d_two]
+    ring
+  have hvD : D v = (6*u-4)*D u := by
+    dsimp [v]
+    rw [d_mul,d_sub,d_sub,d_mul,d_one,d_three]
+    ring
+  have hyD : D y = -2*t*k*D u := by
+    dsimp [y]
+    rw [pow_two,d_mul,d_mul,htD,hvD]
+    dsimp [k,t,v]
+    ring
+  change t*f = u at hf
+  have hdf : t*D f = (1+2*f)*D u := by
+    have h := congrArg D hf
+    rw [d_mul,htD] at h
+    linear_combination h
+  have htf : t*(1+2*f) = 1 := by
+    linear_combination 2*hf + (show t=1-2*u from rfl)
+  have hyf : y*D f = 1 := by
+    calc
+      _ = (v*t)*(t*D f) := by dsimp [y]; ring
+      _ = (t*(1+2*f))*(v*D u) := by rw [hdf]; ring
+      _ = _ := by rw [htf,hdU]; ring
+  have hyff : y^2*D (D f) = -D y := by
+    have h := congrArg D hyf
+    rw [d_mul,d_one] at h
+    linear_combination y*h - (D y)*hyf
+  have hzff : z*D (D f) = 2*k := by
+    apply mul_left_cancel₀ ht
+    calc
+      _ = v*(y^2*D (D f)) := by dsimp [z,y]; ring
+      _ = 2*t*k*(v*D u) := by rw [hyff,hyD]; ring
+      _ = _ := by rw [hdU]; ring
+  have hzf : z*D f = t*v^2 := by
+    calc
+      _ = t*v^2*(y*D f) := by dsimp [z,y]; ring
+      _ = _ := by rw [hyf,mul_one]
+  have hzF : z*f = t^2*v^3*u := by
+    calc
+      _ = t^2*v^3*(t*f) := by dsimp [z]; ring
+      _ = _ := by rw [hf]
+  apply mul_left_cancel₀ hz
+  rw [op_expand]
+  calc
+    _ = X^2*(4-71*X+393*X^2-648*X^3)*(z*D (D f)) +
+        X*(2-101*X+792*X^2-1296*X^3)*(z*D f) +
+        (-7*X+114*X^2-144*X^3)*(z*f) := by ring
+    _ = _ := by
+      rw [hzff,hzf,hzF,←hu]
+      dsimp [z,t,v,k]
+      ring
+
+private lemma coeff_E (f : Series) (n : ℕ) :
+    PowerSeries.coeff n (E f) = (n:ℚ)*PowerSeries.coeff n f := by
+  unfold E
+  cases n with
+  | zero => simp
+  | succ n =>
+    rw [← pow_one (X : Series), PowerSeries.coeff_X_pow_mul']
+    rw [if_pos (by omega : 1 ≤ n+1)]
+    simpa [D,PowerSeries.coeff_derivative,mul_comm]
+
+private lemma coeff_op (f : Series) (n : ℕ) (hn : 3 ≤ n) :
+    PowerSeries.coeff n (op f) =
+      2*(n:ℚ)*(2*(n:ℚ)-1)*PowerSeries.coeff n f -
+      (71*(n:ℚ)^2-112*(n:ℚ)+48)*PowerSeries.coeff (n-1) f +
+      3*(131*(n:ℚ)^2-391*(n:ℚ)+296)*PowerSeries.coeff (n-2) f -
+      72*(3*(n:ℚ)-8)*(3*(n:ℚ)-7)*PowerSeries.coeff (n-3) f := by
+  have h₁ : 1 ≤ n := by omega
+  have h₂ : 2 ≤ n := by omega
+  have oneX (g : Series) : PowerSeries.coeff n (X*g) = PowerSeries.coeff (n-1) g := by
+    rw [←pow_one (X : Series),PowerSeries.coeff_X_pow_mul',if_pos h₁]
+  have c (k : ℚ) (m : ℕ) (g : Series) :
+      PowerSeries.coeff m (PowerSeries.C k*g) = k*PowerSeries.coeff m g := PowerSeries.coeff_C_mul _ _ _
+  change PowerSeries.coeff n
+    ((PowerSeries.C 4*E (E f)-PowerSeries.C 2*E f) -
+     X*(PowerSeries.C 71*E (E f)+PowerSeries.C 30*E f+PowerSeries.C 7*f) +
+     X^2*(PowerSeries.C 393*E (E f)+PowerSeries.C 399*E f+PowerSeries.C 114*f) -
+     X^3*(PowerSeries.C 648*E (E f)+PowerSeries.C 648*E f+PowerSeries.C 144*f)) = _
+  simp only [map_sub,map_add,oneX,PowerSeries.coeff_X_pow_mul',if_pos h₂,if_pos hn,c,coeff_E,
+    Nat.cast_sub h₁,Nat.cast_sub h₂,Nat.cast_sub hn,Nat.cast_ofNat]
+  ring
+
+private lemma recurrence (n : ℕ) (hn : 5 ≤ n) :
+    2*(n:ℤ)*(2*n-1)*a n - (71*(n:ℤ)^2-112*n+48)*a (n-1) +
+      3*(131*(n:ℤ)^2-391*n+296)*a (n-2) -
+      72*(3*(n:ℤ)-8)*(3*n-7)*a (n-3) = 7*(46*(n:ℤ)^2-311*n+456) := by
+  obtain ⟨u,hu0,hu,hf⟩ := series_equations
+  have h := congrArg (PowerSeries.coeff n) (op_of_equations u (A+Geometric) hu0 hu hf)
+  rw [coeff_op _ _ (by omega)] at h
+  have he (m : ℕ) (hm : m ≠ 0) :
+      PowerSeries.coeff m (A+Geometric) = (a m : ℚ)+1 := by
+    simp [A,Geometric,hm]
+  have zeroPoly : PowerSeries.coeff n (2*X*(1-30*X+36*X^2) : Series) = 0 := by
+    rw [show (2*X*(1-30*X+36*X^2) : Series) =
+      PowerSeries.C 2 * X - PowerSeries.C 60 * X^2 + PowerSeries.C 72 * X^3 from by
+        simp only [map_ofNat]; ring]
+    simp [PowerSeries.coeff_C_mul, PowerSeries.coeff_X,PowerSeries.coeff_X_pow,
+      show n ≠ 1 by omega,show n ≠ 2 by omega,show n ≠ 3 by omega]
+  rw [zeroPoly,he n (by omega),he (n-1) (by omega),he (n-2) (by omega),he (n-3) (by omega)] at h
+  have rat :
+      2*(n:ℚ)*(2*(n:ℚ)-1)*(a n:ℚ) - (71*(n:ℚ)^2-112*(n:ℚ)+48)*(a (n-1):ℚ) +
+      3*(131*(n:ℚ)^2-391*(n:ℚ)+296)*(a (n-2):ℚ) -
+      72*(3*(n:ℚ)-8)*(3*(n:ℚ)-7)*(a (n-3):ℚ) = 7*(46*(n:ℚ)^2-311*(n:ℚ)+456) := by
+    linear_combination h
+  exact_mod_cast rat
+

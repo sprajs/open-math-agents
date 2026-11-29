@@ -1,0 +1,17 @@
+private def rowRun (n i value : ℕ) : ℕ → List ℕ
+  | 0 => []
+  | k+1 => value :: rowRun n (i+1) (value * (n-i) / (i+1)) k
+
+private theorem rowRun_eq (n i k : ℕ) :
+    rowRun n i (n.choose i) k = (List.range' i k).map n.choose := by
+  induction k generalizing i with
+  | zero => rfl
+  | succ k ih =>
+    simp only [rowRun, List.range'_succ, List.map_cons,
+      ← Nat.choose_succ_right_eq, Nat.mul_div_cancel _ (by omega : 0 < i+1), ih]
+
+private def row (n : ℕ) : List ℕ := rowRun n 0 1 (n/2+1)
+
+private theorem row_eq (n : ℕ) : row n = (List.range (n/2+1)).map n.choose := by
+  simpa [row, List.range_eq_range'] using rowRun_eq n 0 (n/2+1)
+

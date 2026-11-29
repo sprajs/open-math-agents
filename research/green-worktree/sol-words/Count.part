@@ -1,0 +1,238 @@
+
+open PowerSeries
+
+noncomputable def allWords (l : ℕ) : Finset (List Letter) :=
+  Finset.univ.image (fun u : Fin l → Letter => List.ofFn u)
+
+lemma mem_allWords {l : ℕ} {w : List Letter} : w ∈ allWords l ↔ w.length = l := by
+  constructor
+  · intro h
+    obtain ⟨v,_,rfl⟩ := Finset.mem_image.mp h
+    simp
+  · intro h
+    subst l
+    exact Finset.mem_image.mpr ⟨w.get,Finset.mem_univ _,List.ofFn_get w⟩
+
+abbrev Lang := List Letter → Prop
+
+noncomputable def words (P : Lang) (n : ℕ) : Finset (List Letter) :=
+  open Classical in (allWords (3*n)).filter P
+
+lemma mem_words {P : Lang} {n : ℕ} {w : List Letter} :
+    w ∈ words P n ↔ w.length = 3*n ∧ P w := by
+  classical
+  simp [words,mem_allWords]
+
+noncomputable def series (P : Lang) : PowerSeries ℚ :=
+  PowerSeries.mk fun n => ((words P n).card : ℚ)
+
+def Graded (P : Lang) := ∀ w, P w → 3 ∣ w.length
+
+lemma graded_closed : Graded Closed := fun _ => closed_triples
+lemma graded_away (a : Letter) : Graded (Away a) := fun _ h => closed_triples h.1
+lemma graded_excursion (a : Letter) : Graded (Excursion a) := fun _ h => closed_triples h.2.1
+
+lemma series_congr {P Q : Lang} (h : ∀ w, P w ↔ Q w) : series P = series Q := by
+  ext n
+  apply congrArg (Nat.cast (R := ℚ))
+  congr 1
+  ext w
+  simp [mem_words,h]
+
+lemma series_empty : series (· = []) = 1 := by
+  ext n
+  cases n with
+  | zero =>
+    have h : words (· = []) 0 = {[]} := by
+      ext w
+      simp [mem_words]
+    simp [series,h,PowerSeries.coeff_one]
+  | succ n =>
+    have h : words (· = []) (n+1) = ∅ := by
+      ext w
+      simp only [mem_words,Finset.notMem_empty,iff_false]
+      rintro ⟨hlen,rfl⟩
+      simp at hlen
+    simp [series,h,PowerSeries.coeff_one]
+
+lemma series_union {P Q : Lang} (hd : ∀ w, P w → ¬ Q w) :
+    series (fun w => P w ∨ Q w) = series P + series Q := by
+  classical
+  ext n
+  have h : words (fun w => P w ∨ Q w) n = words P n ∪ words Q n := by
+    ext w
+    simp [mem_words,and_or_left]
+  have dis : Disjoint (words P n) (words Q n) :=
+    Finset.disjoint_left.mpr fun w h₁ h₂ => hd w (mem_words.mp h₁).2 (mem_words.mp h₂).2
+  simp [series,h,Finset.card_union_of_disjoint dis]
+
+-- A binary construction with a fixed length overhead and unique constituent words
+-- translates directly to multiplication of their ordinary generating functions.
+private def pairs (P Q : Lang) (n : ℕ) :
+    Finset ((ℕ × ℕ) × (List Letter × List Letter)) :=
+  open Classical in
+  (Finset.Nat.antidiagonal n).biUnion fun ij => 
+    (((words P ij.1).product (words Q ij.2)).image (fun uv => (ij,uv)))
+
+private lemma mem_pairs {P Q : Lang} {n : ℕ} {i j : ℕ} {u v : List Letter} :
+    ((i,j),u,v) ∈ pairs P Q n ↔
+      i+j=n ∧ (u.length=3*i ∧ P u) ∧ (v.length=3*j ∧ Q v) := by
+  classical
+  simp [pairs,mem_words,Prod.ext_iff]
+
+private lemma card_pairs (P Q : Lang) (n : ℕ) :
+    (pairs P Q n).card = ∑ ij ∈ Finset.Nat.antidiagonal n,
+      (words P ij.1).card * (words Q ij.2).card := by
+  classical
+  unfold pairs
+  rw [Finset.card_biUnion]
+  · apply Finset.sum_congr rfl
+    intro ij _
+    rw [Finset.card_image_of_injective _ (fun x y h => (Prod.mk.inj h).2), Finset.card_product]
+  · intro ij _ kl _ hne
+    apply Finset.disjoint_left.mpr
+    rintro x h₁ h₂
+    obtain ⟨u,_,rfl⟩ := Finset.mem_image.mp h₁
+    obtain ⟨v,_,e⟩ := Finset.mem_image.mp h₂
+    exact hne (Prod.mk.inj e).1.symm
+
+lemma series_build {P Q W : Lang} (pGrade : Graded P) (qGrade : Graded Q)
+    (k : ℕ) (build : List Letter → List Letter → List Letter)
+    (size : ∀ u v, (build u v).length = u.length + v.length + 3*k)
+    (unique : ∀ u v u' v', P u → Q v → P u' → Q v' →
+      build u v = build u' v' → u=u' ∧ v=v')
+    (language : ∀ w, W w ↔ ∃ u v, P u ∧ Q v ∧ w=build u v) :
+    series W = X^k * (series P * series Q) := by
+  classical
+  ext n
+  rw [PowerSeries.coeff_X_pow_mul']
+  split
+  · rename_i h
+    have count : (words W n).card = (pairs P Q (n-k)).card := by
+      symm
+      apply Finset.card_bij (fun x _ => build x.2.1 x.2.2)
+      · rintro ⟨⟨i,j⟩,u,v⟩ hp
+        obtain ⟨hn,⟨hu,hp⟩,hv,hq⟩ := mem_pairs.mp hp
+        exact mem_words.mpr ⟨by rw [size,hu,hv]; omega, (language _).mpr ⟨u,v,hp,hq,rfl⟩⟩
+      · rintro ⟨⟨i,j⟩,u,v⟩ ah ⟨⟨i',j'⟩,u',v'⟩ bh he
+        obtain ⟨_,⟨hu,hp⟩,hv,hq⟩ := mem_pairs.mp ah
+        obtain ⟨_,⟨hu',hp'⟩,hv',hq'⟩ := mem_pairs.mp bh
+        obtain ⟨rfl,rfl⟩ := unique u v u' v' hp hq hp' hq' he
+        have iEq : i=i' := by omega
+        have jEq : j=j' := by omega
+        simp [iEq,jEq]
+      · intro w hw
+        obtain ⟨hlen,hw⟩ := mem_words.mp hw
+        obtain ⟨u,v,hp,hq,rfl⟩ := (language w).mp hw
+        obtain ⟨i,hi⟩ := pGrade u hp
+        obtain ⟨j,hj⟩ := qGrade v hq
+        have ij : i+j=n-k := by rw [size,hi,hj] at hlen; omega
+        exact ⟨⟨(i,j),u,v⟩,mem_pairs.mpr ⟨ij,⟨hi,hp⟩,hj,hq⟩,rfl⟩
+    rw [series,PowerSeries.coeff_mk,count,card_pairs,PowerSeries.coeff_mul]
+    push_cast
+    rfl
+  · rename_i h
+    have empty : words W n = ∅ := by
+      ext w
+      simp only [mem_words,Finset.notMem_empty,iff_false]
+      rintro ⟨hl,hw⟩
+      obtain ⟨u,v,_,_,rfl⟩ := (language _).mp hw
+      rw [size] at hl
+      omega
+    simp [series,empty]
+
+lemma series_branch (a : Letter) :
+    series (Excursion a) = X * (series (Away a))^2 := by
+  have h := series_build (graded_away a) (graded_away a) 1 (branch a)
+    (by intro u v; simp [branch]; omega)
+    (by
+      intro u v u' v' hu hv hu' hv' he
+      have h' := branch_unique hu hv hu' hv' (by simpa using he : branch a u v ++ [] = branch a u' v' ++ [])
+      exact ⟨h'.1,h'.2.1⟩)
+    (by
+      intro w
+      exact ⟨excursion_branch,by rintro ⟨u,v,hu,hv,rfl⟩; exact branch_excursion hu hv⟩)
+  simpa [pow_two] using h
+
+def Join (P Q : Lang) (w : List Letter) : Prop :=
+  ∃ u v, P u ∧ Q v ∧ w = u ++ v
+
+lemma series_join {P Q : Lang} (hp : Graded P) (hq : Graded Q)
+    (unique : ∀ u v, P u → P v → u <+: v → u=v) :
+    series (Join P Q) = series P * series Q := by
+  have joinUnique u v u' v' (hu : P u) (_ : Q v) (hu' : P u') (_ : Q v')
+      (h : u ++ v = u' ++ v') : u=u' ∧ v=v' := by
+    rcases List.append_eq_append_iff.mp h with ⟨r,h₁,h₂⟩ | ⟨r,h₁,h₂⟩
+    · have eq := unique u u' hu hu' ⟨r,h₁.symm⟩
+      exact ⟨eq,by simpa [eq] using h⟩
+    · have eq := (unique u' u hu' hu ⟨r,h₁.symm⟩).symm
+      exact ⟨eq,by simpa [eq] using h⟩
+  simpa using series_build hp hq 0 List.append (by simp) joinUnique (by intro; rfl)
+
+def Primitive (w : List Letter) : Prop := ∃ a, Excursion a w
+
+lemma primitive_prefix {u v : List Letter} : Primitive u → Primitive v → u <+: v → u = v := by
+  rintro ⟨a,ha⟩ ⟨b,hb⟩ h
+  exact excursion_prefix ha hb h
+
+lemma graded_primitive : Graded Primitive := by
+  rintro w ⟨c,hc⟩
+  exact graded_excursion c w hc
+
+lemma closed_decomp (w : List Letter) : Closed w ↔ w=[] ∨ Join Primitive Closed w := by
+  constructor
+  · intro h
+    by_cases hn : w = []
+    · exact Or.inl hn
+    · obtain ⟨a,u,v,hu,hv,e⟩ := take_first h hn
+      exact Or.inr ⟨u,v,⟨a,hu⟩,hv,e⟩
+  · rintro (rfl | ⟨u,v,⟨a,hu⟩,hv,rfl⟩)
+    · rfl
+    · exact closed_append hu.2.1 hv
+
+lemma closed_series :
+    series Closed = 1 + series Primitive * series Closed := by
+  rw [series_congr closed_decomp,series_union,series_empty,
+    series_join graded_primitive graded_closed (fun _ _ => primitive_prefix)]
+  rintro w rfl ⟨u,v,⟨c,hc⟩,_,e⟩
+  have hu : u=[] := (List.append_eq_nil_iff.mp e.symm).1
+  simp [hu,Excursion] at hc
+
+lemma away_decomp {a b : Letter} (hne : a ≠ b) (w : List Letter) :
+    Away a w ↔ w=[] ∨ Join (Excursion b) (Away a) w := by
+  constructor
+  · intro h
+    by_cases hn : w = []
+    · exact Or.inl hn
+    · obtain ⟨c,u,v,hu,hv,rfl⟩ := take_first h.1 hn
+      obtain ⟨hc,ha⟩ := (allowed_excursion hu).mp h.2
+      have eq : c = b := by fin_cases a <;> fin_cases b <;> fin_cases c <;> decide at *
+      subst c
+      exact Or.inr ⟨u,v,hu,⟨hv,ha⟩,rfl⟩
+  · rintro (rfl | ⟨u,v,hu,hv,rfl⟩)
+    · exact ⟨rfl,by intro p c q eq; have := congrArg List.length eq; simp at this⟩
+    · exact ⟨closed_append hu.2.1 hv.1,(allowed_excursion hu).mpr ⟨hne.symm,hv.2⟩⟩
+
+lemma away_series {a b : Letter} (hne : a ≠ b) :
+    series (Away a) = 1 + series (Excursion b) * series (Away a) := by
+  rw [series_congr (away_decomp hne),series_union,series_empty,
+    series_join (graded_excursion b) (graded_away a) (fun _ _ => excursion_prefix)]
+  rintro w rfl ⟨u,v,hu,_,e⟩
+  have he := (List.append_eq_nil_iff.mp e.symm).1
+  simp [Excursion,he] at hu
+
+lemma primitive_series : series Primitive = series (Excursion 0) + series (Excursion 1) := by
+  rw [series_congr (Q := fun w => Excursion 0 w ∨ Excursion 1 w),series_union]
+  · intro w h₀ h₁
+    have h : (0 : Letter) = 1 := Option.some.inj (h₀.1.symm.trans h₁.1)
+    exact (by decide : (0 : Letter) ≠ 1) h
+  · intro w
+    constructor
+    · rintro ⟨a,h⟩
+      fin_cases a
+      · exact Or.inl h
+      · exact Or.inr h
+    · rintro (h|h)
+      · exact ⟨0,h⟩
+      · exact ⟨1,h⟩
+

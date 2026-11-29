@@ -1,0 +1,11 @@
+import FormalConjectures.ErdosProblems.«643»
+#check Finset.card_filter_add_card_filter_not
+#check Finset.card_union_add_card_inter
+#check Finset.card_filter_powersetCard_subset
+#check Finset.card_filter_le_iff
+#check Finset.card_le_one
+#check Finset.filter_or
+#check Finset.card_image_of_injective
+#check Finset.union_sdiff_of_subset
+#check Finset.sdiff_union_of_subset
+#check Finset.card_powersetCard

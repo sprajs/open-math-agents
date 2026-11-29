@@ -1,0 +1,56 @@
+-- Checkpoints occur in increasing tape order. Thread the unused suffix through
+-- both children, so each instruction checks at most the next checkpoint.
+private def verifyOrdered (action : State → Nat → Action) (s : State) (i : Nat)
+    (gs : List Gate) : Nat → Option (Nat × List Gate)
+  | 0 => none
+  | fuel + 1 =>
+    let descend := fun () =>
+      match action s i with
+      | .unknown => none
+      | .conflict _ _ => some (i + 1, gs)
+      | .forced _ _ p => verifyOrdered action (choose s p) i gs fuel
+      | .splitAt p => do
+        let (j, rest) ← verifyOrdered action (choose s p) (i + 1) gs fuel
+        verifyOrdered action (erase s p) (j - 1) rest fuel
+    match gs with
+    | [] => descend ()
+    | g :: rest =>
+      if i = g.start ∧ s = g.state then some (g.stop, rest) else descend ()
+
+private theorem verifyOrdered_sound (action : State → Nat → Action)
+    (sound : ∀ s i c, Compatible s c → NoBlueRuns c → (action s i).Sound c)
+    (s : State) (i : Nat) (gs : List Gate) (fuel : Nat)
+    (ok : (verifyOrdered action s i gs fuel).isSome = true) : Closed s := by
+  intro c hr hb hc
+  induction fuel generalizing s i gs with
+  | zero => simp [verifyOrdered] at ok
+  | succ fuel ih =>
+    have descend (hd : (match action s i with
+        | .unknown => none
+        | .conflict _ _ => some (i + 1, gs)
+        | .forced _ _ p => verifyOrdered action (choose s p) i gs fuel
+        | .splitAt p => do
+          let (j, rest) ← verifyOrdered action (choose s p) (i + 1) gs fuel
+          verifyOrdered action (erase s p) (j - 1) rest fuel).isSome = true) : False := by
+      have hs := sound s i c hc hb
+      cases h : action s i with
+      | unknown => simp [h] at hd
+      | conflict a d => simp only [h, Action.Sound] at hs
+      | forced a d p =>
+        have hp : HasRed c p := by simpa only [h, Action.Sound] using hs
+        exact ih _ _ _ (by simpa only [h] using hd) (choose_compatible hc hr hp)
+      | splitAt p =>
+        cases ht : verifyOrdered action (choose s p) (i + 1) gs fuel with
+        | none => simp [h, ht] at hd
+        | some next =>
+          obtain ⟨j, rest⟩ := next
+          by_cases hp : HasRed c p
+          · exact ih (choose s p) (i + 1) gs (by rw [ht]; rfl) (choose_compatible hc hr hp)
+          · exact ih _ _ _ (by simpa [h, ht] using hd) (erase_compatible hc hp)
+    cases gs with
+    | nil => exact descend (by simpa only [verifyOrdered] using ok)
+    | cons g rest =>
+      by_cases h : i = g.start ∧ s = g.state
+      · exact g.sound c hr hb (h.2 ▸ hc)
+      · exact descend (by simpa only [verifyOrdered, if_neg h] using ok)
+
