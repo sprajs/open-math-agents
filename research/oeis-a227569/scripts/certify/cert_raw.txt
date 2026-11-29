@@ -1,0 +1,7 @@
+canonical prefixes: 6 at 64
+seed 4 6 15 23 29 61 | cutoff 500000 forced steps 3489 min-gap 743621 unique through 10^1499
+seed 2 3 5 22 51 | cutoff 500000 forced steps 3499 min-gap 368674 unique through 10^1504
+seed 4 5 49 | cutoff 500000 forced steps 3540 min-gap 69823 unique through 10^1483
+seed 2 3 7 | cutoff 500000 forced steps 3479 min-gap 76925 unique through 10^1480
+seed 3 29 36 42 | cutoff 500000 forced steps 3435 min-gap 2172192 unique through 10^1515
+seed 2 8 | cutoff 500000 forced steps 3493 min-gap 470093 unique through 10^1507

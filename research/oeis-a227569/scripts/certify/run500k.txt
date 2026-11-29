@@ -1,0 +1,7 @@
+canonical prefixes: 6 at 64
+seed 4 6 15 23 29 61 | cutoff 500000, prefix digits 13, further forced 3489, last 2157937947376686... (1500 digits), adjacent bracketing prefixes available
+seed 2 3 5 22 51 | cutoff 500000, prefix digits 16, further forced 3499, last 1711135362863301... (1505 digits), adjacent bracketing prefixes available
+seed 4 5 49 | cutoff 500000, prefix digits 10, further forced 3540, last 7392043439535222... (1484 digits), adjacent bracketing prefixes available
+seed 2 3 7 | cutoff 500000, prefix digits 11, further forced 3479, last 9844282196624587... (1481 digits), adjacent bracketing prefixes available
+seed 3 29 36 42 | cutoff 500000, prefix digits 6, further forced 3435, last 6259101497809451... (1516 digits), adjacent bracketing prefixes available
+seed 2 8 | cutoff 500000, prefix digits 10, further forced 3493, last 4895832208883393... (1508 digits), adjacent bracketing prefixes available
