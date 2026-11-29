@@ -1,0 +1,154 @@
+
+private abbrev IsPerm (n : ℕ) (l : List ℕ) := l.Perm (List.range n)
+
+private lemma perm_size {n : ℕ} {l : List ℕ} (h : IsPerm n l) : l.length=n := by
+  simpa using h.length_eq
+
+private lemma perm_mem {n : ℕ} {l : List ℕ} (h : IsPerm n l) {x : ℕ} :
+    x ∈ l ↔ x<n := h.mem_iff.trans List.mem_range
+
+private lemma perm_of_bounds {n : ℕ} {l : List ℕ} (nd : l.Nodup) (hl : l.length=n)
+    (hh : ∀ x ∈ l, x<n) : IsPerm n l := by
+  classical
+  have hs : l.toFinset ⊆ Finset.range n := by
+    simpa [Finset.subset_iff] using hh
+  have eq : l.toFinset = Finset.range n := by
+    apply Finset.eq_of_subset_of_card_le hs
+    simp [List.toFinset_card_of_nodup nd,hl]
+  apply (List.perm_ext_iff_of_nodup nd List.nodup_range).mpr
+  intro x
+  simpa using show x ∈ l.toFinset ↔ x ∈ Finset.range n by rw [eq]
+
+private lemma parts_perm {n : ℕ} {l r : List ℕ} (hp : IsPerm (n+1) (l++n::r))
+    (cross : ∀ x ∈ l, ∀ y ∈ r, y<x) :
+    IsPerm r.length r ∧ IsPerm l.length (l.map (·-r.length)) ∧
+      l = (l.map (·-r.length)).map (·+r.length) := by
+  classical
+  have hlr : l.length+r.length=n := by
+    have eq := perm_size hp
+    simp at eq
+    omega
+  have nd : (l++n::r).Nodup := hp.nodup_iff.mpr List.nodup_range
+  have rn : r.Nodup := (List.nodup_cons.mp nd.of_append_right).2
+  have ln : l.Nodup := nd.of_append_left
+  have notMax (x : ℕ) (hx : x ∈ r) : x<n := by
+    have hb := (perm_mem hp).mp (show x ∈ l++n::r by simp [hx])
+    have hne := (List.nodup_cons.mp nd.of_append_right).1
+    omega
+  have rlower {y : ℕ} (hy : y ∈ r) {x : ℕ} (hxy : x≤y) : x ∈ r := by
+    have hx : x ∈ l++n::r := (perm_mem hp).mpr (by have := notMax y hy; omega)
+    rcases List.mem_append.mp hx with hx | hx
+    · have := cross x hx y hy
+      omega
+    · rcases List.mem_cons.mp hx with rfl | hx
+      · have := notMax y hy
+        omega
+      · exact hx
+  have hr : IsPerm r.length r := by
+    apply perm_of_bounds rn rfl
+    intro y hy
+    have sub : Finset.range (y+1) ⊆ r.toFinset := by
+      intro x hx
+      exact List.mem_toFinset.mpr (rlower hy (by simpa using (Finset.mem_range.mp hx)))
+    have := Finset.card_le_card sub
+    simp [List.toFinset_card_of_nodup rn] at this
+    omega
+  have lb {x : ℕ} (hx : x ∈ l) : r.length≤x := by
+    by_contra! h
+    have inR := (perm_mem hr).mpr h
+    have hh := (List.disjoint_of_nodup_append nd) hx
+    exact hh (List.mem_cons_of_mem n inR)
+  have lu {x : ℕ} (hx : x ∈ l) : x<n := by
+    have h := (perm_mem hp).mp (List.mem_append_left _ hx)
+    have hne : x ≠ n := fun eq => (List.disjoint_of_nodup_append nd) hx (by simp [eq])
+    omega
+  have back : (l.map (·-r.length)).map (·+r.length) = l := by
+    rw [List.map_map]
+    conv_rhs => rw [←List.map_id l]
+    apply List.map_congr_left
+    intro x hx
+    exact Nat.sub_add_cancel (lb hx)
+  refine ⟨hr,?_,back.symm⟩
+  apply perm_of_bounds
+  · have hnd : ((l.map (·-r.length)).map (·+r.length)).Nodup := back.symm ▸ ln
+    exact List.Nodup.of_map hnd
+  · simp
+  · intro x hx
+    obtain ⟨y,hy,rfl⟩ := List.mem_map.mp hx
+    have := lu hy
+    have := lb hy
+    omega
+
+private lemma combine_perm {i j : ℕ} {l r : List ℕ}
+    (hl : IsPerm i l) (hr : IsPerm j r) :
+    IsPerm (i+j+1) (l.map (·+j) ++ (i+j)::r) := by
+  apply perm_of_bounds
+  · rw [List.nodup_append]
+    refine ⟨(hl.nodup_iff.mpr List.nodup_range).map (fun _ _ e => by omega),?_,?_⟩
+    · apply List.nodup_cons.mpr
+      refine ⟨fun h => ?_,hr.nodup_iff.mpr List.nodup_range⟩
+      have := (perm_mem hr).mp h
+      omega
+    · intro x hx hy
+      obtain ⟨y,hym,rfl⟩ := List.mem_map.mp hx
+      have hyl := (perm_mem hl).mp hym
+      rcases List.mem_cons.mp hy with e | h
+      · omega
+      · have := (perm_mem hr).mp h
+        omega
+  · simp [perm_size hl,perm_size hr]; omega
+  · intro x hx
+    rcases List.mem_append.mp hx with h | h
+    · obtain ⟨y,hy,rfl⟩ := List.mem_map.mp h
+      have := (perm_mem hl).mp hy
+      omega
+    · rcases List.mem_cons.mp h with rfl | h
+      · omega
+      · have := (perm_mem hr).mp h
+        omega
+
+private lemma split_good {k n : ℕ} {l r : List ℕ}
+    (hp : IsPerm (n+1) (l++n::r)) (hg : Good k (l++n::r)) :
+    IsPerm r.length r ∧ IsPerm l.length (l.map (·-r.length)) ∧
+      Good k (l.map (·-r.length)) ∧ Good (k-(l.length+1)) r ∧
+      l = (l.map (·-r.length)).map (·+r.length) := by
+  have hd := hp.nodup_iff.mpr List.nodup_range
+  have disj {a : ℕ} (ha : a ∈ l) (hb : a ∈ n::r) : False :=
+    List.disjoint_of_nodup_append hd ha hb
+  have hN : n ∉ r := (List.nodup_cons.mp hd.of_append_right).1
+  have left (x : ℕ) (hx : x ∈ l) : x<n := by
+    have := (perm_mem hp).mp (List.mem_append_left _ hx)
+    have hne : x ≠ n := fun eq => disj hx (by simp [eq])
+    omega
+  have right (x : ℕ) (hx : x ∈ r) : x<n := by
+    have := (perm_mem hp).mp (List.mem_append_right l (List.mem_cons_of_mem n hx))
+    have hne : x ≠ n := fun eq => hN (eq ▸ hx)
+    omega
+  have hc := cross_of_avoid hg.1 right (fun x hx y hy he => disj hx
+    (List.mem_cons_of_mem n (he.symm ▸ hy)))
+  obtain ⟨rperm,lperm,back⟩ := parts_perm hp hc
+  have ⟨avl,avr⟩ := (avoid_pivot left right hc).mp hg.1
+  have ⟨bl,_,br⟩ := (bound_pivot left right hc).mp hg.2
+  refine ⟨rperm,lperm,⟨?_,?_⟩,⟨avr,br⟩,back⟩
+  · rw [back] at avl
+    exact (avoid_map_add _ _).mp avl
+  · rw [back] at bl
+    exact (bound_map_add _ _ _).mp bl
+
+private lemma combine_good {k i j : ℕ} (hk : 0<k) {l r : List ℕ}
+    (hl : IsPerm i l) (hr : IsPerm j r) (hgl : Good k l) (hgr : Good (k-(i+1)) r) :
+    Good k (l.map (·+j) ++ (i+j)::r) := by
+  have left (x : ℕ) (hx : x ∈ l.map (·+j)) : x<i+j := by
+    obtain ⟨y,hy,rfl⟩ := List.mem_map.mp hx
+    exact Nat.add_lt_add_right ((perm_mem hl).mp hy) _
+  have right (x : ℕ) (hx : x ∈ r) : x<i+j := by
+    have := (perm_mem hr).mp hx
+    omega
+  have cross (x : ℕ) (hx : x ∈ l.map (·+j)) (y : ℕ) (hy : y ∈ r) : y<x := by
+    obtain ⟨z,_,rfl⟩ := List.mem_map.mp hx
+    have := (perm_mem hr).mp hy
+    omega
+  refine ⟨(avoid_pivot left right cross).mpr ⟨(avoid_map_add _ _).mpr hgl.1,hgr.1⟩,
+    (bound_pivot left right cross).mpr ⟨(bound_map_add _ _ _).mpr hgl.2,hk,?_⟩⟩
+  simpa [perm_size hl] using hgr.2
+

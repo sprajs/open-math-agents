@@ -1,0 +1,153 @@
+
+private def permWord {n : ℕ} (σ : Equiv.Perm (Fin n)) : List ℕ :=
+  List.ofFn fun i => (σ i).val
+
+private lemma perm_word_perm {n : ℕ} (σ : Equiv.Perm (Fin n)) : IsPerm n (permWord σ) := by
+  apply perm_of_bounds
+  · rw [permWord,List.ofFn_eq_map]
+    exact (List.nodup_finRange _).map (fun a b h => σ.injective (Fin.val_injective h))
+  · simp [permWord]
+  · intro x hx
+    obtain ⟨i,rfl⟩ := List.mem_ofFn.mp hx
+    exact (σ i).isLt
+
+private lemma perm_word_injective (n : ℕ) : Function.Injective (@permWord n) := by
+  intro a b h
+  have e := List.ofFn_injective h
+  ext i
+  exact Fin.val_injective (congrFun e i)
+
+private lemma perm_word_exists {n : ℕ} {l : List ℕ} (hl : IsPerm n l) :
+    ∃ σ : Equiv.Perm (Fin n), permWord σ=l := by
+  classical
+  have len := perm_size hl
+  let idx (i : Fin n) : Fin l.length := Fin.cast len.symm i
+  let f (i : Fin n) : Fin n :=
+    ⟨l.get (idx i),(perm_mem hl).mp (List.get_mem _ _)⟩
+  have inject : Function.Injective f := by
+    intro i j eq
+    have h := (hl.nodup_iff.mpr List.nodup_range).get_inj_iff.mp (congrArg Fin.val eq :
+      l.get (idx i)=l.get (idx j))
+    exact Fin.val_injective (congrArg Fin.val h)
+  let σ := Equiv.ofBijective f inject.bijective_of_finite
+  refine ⟨σ,?_⟩
+  apply List.ext_getElem
+  · simp [permWord,len]
+  · intro i hi hj
+    simp only [permWord,List.getElem_ofFn]
+    rfl
+
+private lemma triple_indices {n : ℕ} (f : Fin n → ℕ) (a b c : ℕ) :
+    [a,b,c] <+ List.ofFn f ↔ ∃ i j k : Fin n, i<j ∧ j<k ∧
+      f i=a ∧ f j=b ∧ f k=c := by
+  rw [List.sublist_iff_exists_fin_orderEmbedding_get_eq]
+  constructor
+  · rintro ⟨m,eq⟩
+    let cast : Fin (List.ofFn f).length → Fin n := Fin.cast (by simp)
+    exact ⟨cast (m 0),cast (m 1),cast (m 2),m.strictMono (by decide),
+      m.strictMono (by decide),by simpa [cast] using (eq 0).symm,
+      by simpa [cast] using (eq 1).symm,by simpa [cast] using (eq 2).symm⟩
+  · rintro ⟨i,j,k,hij,hjk,hi,hj,hk⟩
+    let v : Fin 3 → Fin n := ![i,j,k]
+    have hv : StrictMono v := Fin.strictMono_iff_lt_succ.mpr (by
+      intro a
+      fin_cases a
+      · exact hij
+      · exact hjk)
+    let cast : Fin n → Fin (List.ofFn f).length := Fin.cast (by simp)
+    have strict : StrictMono (cast ∘ v) :=
+      (Fin.cast_strictMono _).comp hv
+    refine ⟨OrderEmbedding.ofStrictMono (cast ∘ v) strict,?_⟩
+    intro a
+    fin_cases a
+    · simpa [cast,v] using hi.symm
+    · simpa [cast,v] using hj.symm
+    · simpa [cast,v] using hk.symm
+
+private lemma word_avoid {n : ℕ} (σ : Equiv.Perm (Fin n)) :
+    Avoid (permWord σ) ↔ Avoids132 σ := by
+  constructor
+  · intro h i j k hij hjk bad
+    have hs : [(σ i).val,(σ j).val,(σ k).val] <+ permWord σ :=
+      (triple_indices _ _ _ _).mpr ⟨i,j,k,hij,hjk,rfl,rfl,rfl⟩
+    exact h _ _ _ hs bad
+  · intro h a b c hs bad
+    obtain ⟨i,j,k,hij,hjk,hi,hj,hk⟩ := (triple_indices _ _ _ _).mp hs
+    apply h i j k hij hjk
+    change (σ i).val < (σ k).val ∧ (σ k).val < (σ j).val
+    rwa [hi,hj,hk]
+
+private def before {n : ℕ} (σ : Equiv.Perm (Fin n)) (j : Fin n) : ℕ :=
+  (Finset.univ.filter fun i : Fin n => i<j ∧ σ j < σ i).card
+
+private lemma prefix_count {n : ℕ} (σ : Equiv.Perm (Fin n)) (j : Fin n) :
+    (((permWord σ).take j.val).filter fun x => decide ((σ j).val < x)).length = before σ j := by
+  let cast : Fin j.val → Fin n := Fin.castLE j.isLt.le
+  let p (i : Fin j.val) : Bool := decide (σ j < σ (cast i))
+  have htake : (permWord σ).take j.val = (List.finRange j.val).map (fun i => (σ (cast i)).val) := by
+    rw [permWord,←Fin.ofFn_take_eq_take_ofFn j.isLt.le,List.ofFn_eq_map]
+    rfl
+  rw [htake,List.filter_map,List.length_map]
+  change ((List.finRange j.val).filter p).length = _
+  rw [←List.countP_eq_length_filter,←List.toFinset_filter_card_of_nodup (List.nodup_finRange _),List.toFinset_finRange]
+  unfold before
+  apply Finset.card_bij (fun i _ => cast i)
+  · intro i hi
+    obtain ⟨_,h⟩ := Finset.mem_filter.mp hi
+    exact Finset.mem_filter.mpr ⟨Finset.mem_univ _, i.isLt, of_decide_eq_true h⟩
+  · intro i _ k _ h
+    exact Fin.val_injective (congrArg Fin.val h)
+  · intro i hi
+    obtain ⟨_,hl,h⟩ := Finset.mem_filter.mp hi
+    exact ⟨⟨i.val,hl⟩,Finset.mem_filter.mpr ⟨Finset.mem_univ _,decide_eq_true h⟩,rfl⟩
+
+private lemma word_bound {n : ℕ} (σ : Equiv.Perm (Fin n)) (k : ℕ) :
+    Bounded k (permWord σ) ↔ ∀ j, before σ j < k := by
+  have atIndex (j : Fin n) :
+      permWord σ = (permWord σ).take j.val ++ (σ j).val :: (permWord σ).drop (j.val+1) := by
+    have hj : j.val < (permWord σ).length := by simpa [permWord] using j.isLt
+    have hget : (permWord σ)[j.val] = (σ j).val := by simp [permWord]
+    rw [←hget,←List.drop_eq_getElem_cons hj,List.take_append_drop]
+  constructor
+  · intro h j
+    rw [←prefix_count]
+    exact h _ _ _ (atIndex j)
+  · intro h p c q eq
+    have hlen := congrArg List.length eq
+    simp [permWord] at hlen
+    let j : Fin n := ⟨p.length,by omega⟩
+    have pre : (permWord σ).take j.val = p := by
+      change (permWord σ).take p.length = p
+      rw [eq,List.take_left]
+    have hcons : (σ j).val = c := by
+      have e := (atIndex j).symm.trans eq
+      rw [pre] at e
+      simpa using e
+    rw [←pre,←hcons,prefix_count]
+    exact h j
+
+private lemma coeff_as_count (n : ℕ) : A212346 n = count 4 n := by
+  classical
+  have hb (σ : Equiv.Perm (Fin n)) : mmp0400 σ = 0 ↔ ∀ j, before σ j < 4 := by
+    unfold mmp0400 before
+    simp
+  have eval : A212346 n =
+      ((Finset.univ : Finset (Equiv.Perm (Fin n))).filter
+        fun σ => Avoids132 σ ∧ ∀ j, before σ j < 4).card := by
+    unfold A212346 Q132_0400
+    simp only [Polynomial.finset_sum_coeff,Polynomial.coeff_X_pow,eq_comm (a := (0:ℕ))]
+    rw [← Finset.sum_filter]
+    simp only [Finset.filter_filter,Finset.sum_const,smul_eq_mul,mul_one,hb]
+  rw [eval]
+  unfold count
+  apply Finset.card_bij (fun σ _ => permWord σ)
+  · intro σ h
+    obtain ⟨_,ha,hb⟩ := Finset.mem_filter.mp h
+    exact mem_valid.mpr ⟨perm_word_perm σ,(word_avoid σ).mpr ha,(word_bound σ 4).mpr hb⟩
+  · intro a _ b _ h
+    exact perm_word_injective n h
+  · intro w hw
+    obtain ⟨hp,ha,hb⟩ := mem_valid.mp hw
+    obtain ⟨σ,rfl⟩ := perm_word_exists hp
+    exact ⟨σ,Finset.mem_filter.mpr ⟨Finset.mem_univ _,(word_avoid σ).mp ha,(word_bound σ 4).mp hb⟩,rfl⟩
+

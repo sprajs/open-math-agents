@@ -1,0 +1,258 @@
+
+open PowerSeries
+
+private abbrev Poly := Polynomial ℚ
+private abbrev PS := PowerSeries Poly
+private noncomputable def y : PS := PowerSeries.C Polynomial.X
+private noncomputable def z : PS := X * y
+
+private lemma split_sum {R : Type*} [AddCommMonoid R] (d m : ℕ) (f : List ℕ → R) :
+    ∑ t ∈ traces d (m+1), f t =
+      ∑ r ∈ Finset.range (d+1), ∑ t ∈ traces (next d r) m, f (r::t) := by
+  rw [traces,Finset.sum_biUnion]
+  · apply Finset.sum_congr rfl
+    intro r _
+    exact Finset.sum_image (fun _ _ _ _ h => (List.cons.inj h).2)
+  · intro r _ s _ hn
+    apply Finset.disjoint_left.mpr
+    intro v hv hw
+    obtain ⟨a,_,rfl⟩ := Finset.mem_image.mp hv
+    obtain ⟨b,_,h⟩ := Finset.mem_image.mp hw
+    exact hn (List.cons.inj h).1.symm
+
+private noncomputable def E (d : ℕ) : PS :=
+  PowerSeries.mk fun m => ∑ _ ∈ traces d m, (1 : Poly)
+
+private noncomputable def D (d : ℕ) : PS :=
+  PowerSeries.mk fun m => ∑ t ∈ traces d m, ((Polynomial.X : Poly)^mark t - 1)
+
+private lemma all_step (d : ℕ) :
+    E d = 1 + X * ∑ r ∈ Finset.range (d+1), E (next d r) := by
+  apply PowerSeries.ext
+  intro n
+  cases n with
+  | zero => simp [E,traces,PowerSeries.coeff_zero_eq_constantCoeff_apply]
+  | succ n =>
+    simp only [map_add,PowerSeries.coeff_one,if_neg n.succ_ne_zero,zero_add,
+      PowerSeries.coeff_succ_X_mul,E,PowerSeries.coeff_mk,map_sum]
+    simpa using split_sum d n (fun _ => (1 : Poly))
+
+private lemma cat_eq : (1 : PS) + X * Cat^2 = Cat := by
+  let cast : ℕ →+* Poly := Nat.castRingHom Poly
+  have e : Cat = PowerSeries.map cast PowerSeries.catalanSeries := by
+    apply PowerSeries.ext
+    intro n
+    simp [Cat,PowerSeries.coeff_map,cast]
+  simpa only [e,map_add,map_one,map_mul,map_pow,PowerSeries.map_X,add_comm,mul_comm]
+    using congrArg (PowerSeries.map cast) PowerSeries.catalanSeries_sq_mul_X_add_one
+
+private lemma child_pow_sum (d : ℕ) :
+    (∑ r ∈ Finset.range (d+1), (Cat : PS)^(next d r+1)) =
+      ∑ r ∈ Finset.range (d+1), (Cat : PS)^(r+2) := by
+  rw [Finset.sum_range_succ' (fun r => (Cat : PS)^(next d r+1)),Finset.sum_range_succ]
+  simp [next,Nat.add_assoc]
+
+private lemma cat_step (d : ℕ) :
+    Cat^(d+1) = 1 + X * ∑ r ∈ Finset.range (d+1), (Cat : PS)^(next d r+1) := by
+  rw [child_pow_sum]
+  induction d with
+  | zero => simpa using cat_eq.symm
+  | succ d ih =>
+    rw [Finset.sum_range_succ,mul_add,←add_assoc,←ih]
+    calc
+      Cat^(d+1+1) = Cat^(d+1)*Cat := pow_succ _ _
+      _ = Cat^(d+1)*(1+X*Cat^2) := congrArg (Cat^(d+1)*·) cat_eq.symm
+      _ = Cat^(d+1)+X*Cat^(d+1+2) := by rw [pow_add Cat (d+1) 2]; ring
+
+private lemma cat_counts (d : ℕ) : E d = Cat^(d+1) := by
+  apply PowerSeries.ext
+  intro n
+  induction n generalizing d with
+  | zero =>
+    rw [all_step d,cat_step d]
+    simp [PowerSeries.coeff_zero_eq_constantCoeff_apply]
+  | succ n ih =>
+    rw [all_step d,cat_step d]
+    simp only [map_add,PowerSeries.coeff_succ_X_mul,map_sum]
+    exact congrArg ((PowerSeries.coeff (n+1)) (1 : PS) + ·) (Finset.sum_congr rfl fun _ _ => ih _)
+
+private noncomputable def W (r : ℕ) (t : List ℕ) : Poly :=
+  (Polynomial.X : Poly)^mark (r::t) - 1
+
+private lemma W_good {r : ℕ} (h : r≤1) (t : List ℕ) :
+    W r t = Polynomial.X * ((Polynomial.X : Poly)^mark t - 1) + (Polynomial.X - 1) := by
+  simp only [W, mark, if_pos h,pow_add,pow_one]
+  ring
+
+private lemma W_bad {r : ℕ} (h : ¬r≤1) (t : List ℕ) : W r t = 0 := by
+  simp [W,mark,h]
+
+private lemma d_step (d : ℕ) :
+    D (d+1) = z*(D (d+2)+D 1)+(z-X)*(E (d+2)+E 1) := by
+  apply PowerSeries.ext
+  intro n
+  have z_eq (f : PS) : z*f = X*(y*f) := by simp [z,mul_assoc]
+  have diff_eq (f : PS) : (z-X)*f = X*((y-1)*f) := by
+    simp [z, mul_sub, mul_assoc,sub_mul]
+  have diff_eq' (f : PS) : (z-X)*f = X*(y*f)-X*f := by
+    rw [diff_eq,sub_mul,one_mul,mul_sub]
+  rw [z_eq,diff_eq']
+  cases n with
+  | zero => simp [D,traces,mark,PowerSeries.coeff_zero_eq_constantCoeff_apply]
+  | succ n =>
+    simp only [map_add,map_sub,PowerSeries.coeff_succ_X_mul,y,PowerSeries.coeff_C_mul,
+      D,E,PowerSeries.coeff_mk]
+    rw [split_sum (d+1) n (fun t => ((Polynomial.X : Poly)^mark t - 1))]
+    change (∑ r ∈ Finset.range (d+2), ∑ t ∈ traces (next (d+1) r) n, W r t) = _
+    rw [Finset.sum_range_succ',Finset.sum_range_succ']
+    simp only [next,eq_self,if_true,Nat.succ_ne_zero,if_false]
+    have big : (∑ j ∈ Finset.range d, ∑ t ∈ traces (j+1+1) n,
+        W (j+1+1) t) = 0 := by
+      apply Finset.sum_eq_zero
+      intro j _
+      exact Finset.sum_eq_zero (fun t _ => W_bad (by omega) t)
+    -- Only the two rightmost slots contribute to the difference.
+    rw [big,zero_add]
+    simp only [W_good (r := 1) (by decide),W_good (r := 0) (by decide),Finset.sum_add_distrib,
+      Finset.sum_sub_distrib,←Finset.mul_sum,show 0+1=1 by decide]
+    have sc (a : ℕ) :
+        (∑ _ ∈ traces a n, (Polynomial.X : Poly)) =
+          Polynomial.X * ∑ _ ∈ traces a n, (1 : Poly) := by
+      rw [Finset.mul_sum]
+      simp only [mul_one]
+    rw [sc 1,sc (d+2)]
+    ring
+
+private lemma root_trace (n : ℕ) :
+    traces 0 (n+1) = (traces 1 n).image (List.cons 0) := by
+  ext t
+  cases t with
+  | nil => simp [traces]
+  | cons r t =>
+    simp only [trace_cons,Finset.mem_image,List.cons.injEq,Nat.le_zero]
+    constructor
+    · rintro ⟨rfl,h⟩
+      exact ⟨t,by simpa [next] using h,rfl,rfl⟩
+    · rintro ⟨u,hu,rfl,rfl⟩
+      exact ⟨rfl,by simpa [next] using hu⟩
+
+private lemma root_mark_pos {n : ℕ} {t : List ℕ} (ht : t ∈ traces 0 (n+1)) : 0 < mark t := by
+  rw [root_trace] at ht
+  obtain ⟨u,_,rfl⟩ := Finset.mem_image.mp ht
+  simp [mark]
+
+private lemma card_fiber (n k : ℕ) :
+    ((traces 0 n).filter fun t => mark t = k).card = T n k := by
+  classical
+  symm
+  unfold T
+  let go (σ : Equiv.Perm (Fin n)) (ha : avoids123 σ) :=
+    Classical.choose (root_surj (reversed_perm σ) ((dec_reversed σ).mpr ha))
+  have go_spec (σ : Equiv.Perm (Fin n)) (ha : avoids123 σ) :
+      go σ ha ∈ traces 0 n ∧ play [] (go σ ha) = reversed σ :=
+    Classical.choose_spec (root_surj (reversed_perm σ) ((dec_reversed σ).mpr ha))
+  apply Finset.card_bij (fun σ h => go σ (Finset.mem_filter.mp h).2.1)
+  · intro σ hm
+    have spec := go_spec σ (Finset.mem_filter.mp hm).2.1
+    apply Finset.mem_filter.mpr
+    exact ⟨spec.1,(trace_kmax spec.1 spec.2.symm).symm.trans
+      (Finset.mem_filter.mp hm).2.2⟩
+  · intro σ hσ τ hτ e
+    apply reversed_inj
+    rw [←(go_spec σ (Finset.mem_filter.mp hσ).2.1).2,
+      ←(go_spec τ (Finset.mem_filter.mp hτ).2.1).2,e]
+  · intro t hm
+    have ht := (Finset.mem_filter.mp hm).1
+    obtain ⟨σ,spec⟩ := reversed_surj (root_play ht).1
+    have ha : avoids123 σ := (dec_reversed σ).mp (spec.symm ▸ (root_play ht).2.1)
+    have hσ := (trace_kmax ht spec).trans (Finset.mem_filter.mp hm).2
+    have hm' : σ ∈ (Finset.univ.filter fun p => avoids123 p ∧ kmax p=k) :=
+      Finset.mem_filter.mpr ⟨Finset.mem_univ _,ha,hσ⟩
+    refine ⟨σ,hm',?_⟩
+    exact root_inj (go_spec σ ha).1 ht ((go_spec σ ha).2.trans spec)
+
+private lemma F_coeff (n : ℕ) :
+    (PowerSeries.coeff (n+1)) F = ∑ t ∈ traces 0 (n+1), (Polynomial.X : Poly)^mark t := by
+  rw [F,PowerSeries.coeff_mk,if_neg (by omega : n+1≠0)]
+  rw [←Finset.sum_fiberwise_of_maps_to (t := Finset.Icc 1 (n+1)) (g := mark)
+    (fun t ht => Finset.mem_Icc.mpr ⟨root_mark_pos ht,by simpa [trace_length ht] using mark_le t⟩)]
+  apply Finset.sum_congr rfl
+  intro k _
+  rw [←card_fiber]
+  trans ∑ t ∈ (traces 0 (n+1)).filter (fun t => mark t=k), (Polynomial.X : Poly)^k
+  · simp
+  · exact Finset.sum_congr rfl (fun t ht => by rw [(Finset.mem_filter.mp ht).2])
+
+private lemma F_series : F = z*(D 1+E 1) := by
+  have e : z*(D 1+E 1) = X*(y*(D 1+E 1)) := by simp [z,mul_assoc]
+  rw [e]
+  apply PowerSeries.ext
+  intro n
+  cases n with
+  | zero => simp [F,PowerSeries.coeff_zero_eq_constantCoeff_apply]
+  | succ n =>
+    rw [F_coeff,root_trace,Finset.sum_image (fun _ _ _ _ h => (List.cons.inj h).2)]
+    simp only [PowerSeries.coeff_succ_X_mul,y,PowerSeries.coeff_C_mul,map_add,D,E,PowerSeries.coeff_mk,
+      mark,if_pos (by decide : 0≤1),pow_add,pow_one]
+    rw [←Finset.sum_add_distrib,Finset.mul_sum]
+    exact Finset.sum_congr rfl (fun t _ => by ring)
+
+private noncomputable def K : PS := (1-2*z)*(1-z*Cat)
+private noncomputable def U (d : ℕ) : PS := (z-X)*(Cat^(d+3)*(1-2*z)+Cat^2)
+
+private lemma U_step (d : ℕ) :
+    U d = z*(U (d+1)+U 0)+K*(z-X)*(Cat^(d+3)+Cat^2) := by
+  unfold U K
+  rw [show d+1+3=d+3+1 by omega,pow_succ]
+  norm_num
+  ring
+
+private lemma cleared_D (d : ℕ) : K * D (d+1) = U d := by
+  let H (d : ℕ) := K*D (d+1)-U d
+  have step (d : ℕ) : H d = z*(H (d+1)+H 0) := by
+    change K*D (d+1)-U d = z*((K*D (d+2)-U (d+1))+(K*D 1-U 0))
+    conv_lhs => rw [d_step d,U_step d,cat_counts (d+2),cat_counts 1]
+    ring
+  have zero (n d : ℕ) : (PowerSeries.coeff n) (H d)=0 := by
+    induction n generalizing d with
+    | zero =>
+      rw [step d,show z*(H (d+1)+H 0)=X*(y*(H (d+1)+H 0)) by simp [z,mul_assoc]]
+      simp [PowerSeries.coeff_zero_eq_constantCoeff_apply]
+    | succ n ih =>
+      rw [step d,show z*(H (d+1)+H 0)=X*(y*(H (d+1)+H 0)) by simp [z,mul_assoc]]
+      simp [PowerSeries.coeff_succ_X_mul,y,PowerSeries.coeff_C_mul,ih]
+  exact sub_eq_zero.mp (PowerSeries.ext (fun n => by simpa only [map_zero] using zero n d))
+
+private lemma first_cleared : K*(F-(Cat-1)) = (z-X)*(1-z)*Cat^2 := by
+  rw [F_series,cat_counts 1,show Cat-1=X*Cat^2 by linear_combination -cat_eq]
+  have e : K*(z*(D 1+Cat^2)-X*Cat^2) = z*(K*D 1)+K*(z-X)*Cat^2 := by ring
+  rw [e,cleared_D 0,U,K]
+  norm_num
+  ring
+
+private lemma result :
+    (F-(Cat-1))*((1-2*z)*(1-y+X*y^2)) =
+      (1-y)*(1-z)*(1-(1-z)*Cat) := by
+  have cat_ne : (Cat : PS) ≠ 0 := by
+    intro h
+    have e := congrArg (PowerSeries.coeff 0) h
+    simp [Cat] at e
+  have a : (Cat-y)*(1-z*Cat) = Cat*(1-y+X*y^2) := by
+    unfold z
+    linear_combination -y * cat_eq
+  have b : 1-(1-z)*Cat = X*Cat*(y-Cat) := by
+    unfold z
+    linear_combination cat_eq
+  apply mul_left_cancel₀ cat_ne
+  calc
+    Cat * ((F-(Cat-1))*((1-2*z)*(1-y+X*y^2))) =
+      (Cat-y)*(K*(F-(Cat-1))) := by
+        unfold K
+        linear_combination -(F-(Cat-1))*(1-2*z)*a
+    _ = Cat*((1-y)*(1-z)*(1-(1-z)*Cat)) := by rw [first_cleared,b]; unfold z; ring
+
+end OMA.TopPatterns
+
+open OMA.TopPatterns in
+theorem OMA.solution : type_of% @OMA.S_oeis_a273821.main := by
+  simpa only [z,y,mul_assoc] using result

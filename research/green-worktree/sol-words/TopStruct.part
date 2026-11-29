@@ -1,0 +1,200 @@
+private def Dec3 (w : List ℕ) : Prop :=
+  ∀ a b c, [a,b,c] <+ w → ¬ (c < b ∧ b < a)
+
+private def Rev132 (w : List ℕ) : Prop :=
+  ∀ a b c, [a,b,c] <+ w → ¬ (c < a ∧ a < b)
+
+private def Ins (w : List ℕ) (r : ℕ) : List ℕ :=
+  (w.take r).map Nat.succ ++ 0 :: (w.drop r).map Nat.succ
+
+private def Label (w : List ℕ) (d : ℕ) : Prop :=
+  d ≤ w.length ∧ ∀ r, r ≤ w.length → ((w.take r).Pairwise (·<·) ↔ r ≤ d)
+
+private def next (d r : ℕ) : ℕ := if r=0 then d+1 else r
+
+private lemma sub_pivot {α : Type*} {s p q : List α} {a : α} :
+    s <+ p ++ a :: q ↔ s <+ p ++ q ∨
+      ∃ u v, s = u++a::v ∧ u <+ p ∧ v <+ q := by
+  constructor
+  · intro h
+    obtain ⟨u,v,rfl,hu,hv⟩ := List.sublist_append_iff.mp h
+    rcases List.sublist_cons_iff.mp hv with hv | ⟨v',rfl,hv'⟩
+    · exact Or.inl (hu.append hv)
+    · exact Or.inr ⟨u,v',rfl,hu,hv'⟩
+  · rintro (h | ⟨u,v,rfl,hu,hv⟩)
+    · exact h.trans ((List.Sublist.refl p).append (List.Sublist.cons _ (List.Sublist.refl q)))
+    · exact hu.append (List.Sublist.cons_cons _ hv)
+
+private lemma sub_zero {p q : List ℕ} {a b c : ℕ} (ha : 0 < a) (hb : 0 < b) :
+    [a,b,c] <+ p ++ 0 :: q ↔ [a,b,c] <+ p ++ q ∨ (c=0 ∧ [a,b] <+ p) := by
+  rw [sub_pivot]
+  constructor
+  · rintro (h | ⟨u,v,e,hu,hv⟩)
+    · exact Or.inl h
+    · right
+      rcases u with _|⟨x,u⟩
+      · simp at e
+        omega
+      rcases u with _|⟨y,u⟩
+      · simp at e
+        omega
+      rcases u with _|⟨z,u⟩
+      · simp at e
+        obtain ⟨rfl,rfl,rfl,rfl⟩ := e
+        exact ⟨rfl,hu⟩
+      · have h := congrArg List.length e
+        simp at h
+  · rintro (h | ⟨rfl,h⟩)
+    · exact Or.inl h
+    · exact Or.inr ⟨[a,b],[],rfl,h,List.nil_sublist _⟩
+
+private lemma lift_triple {w : List ℕ} {a b c : ℕ}
+    (h : [a,b,c] <+ w.map Nat.succ) :
+    ∃ x y z, [x,y,z] <+ w ∧ a=x+1 ∧ b=y+1 ∧ c=z+1 := by
+  obtain ⟨l,hl,eq⟩ := List.sublist_map_iff.mp h
+  rcases l with _|⟨x,l⟩
+  · simp at eq
+  rcases l with _|⟨y,l⟩
+  · simp at eq
+  rcases l with _|⟨z,l⟩
+  · simp at eq
+  simp only [List.map_cons,List.cons.injEq,List.nil_eq,List.map_eq_nil_iff] at eq
+  obtain ⟨rfl,rfl,rfl,rfl⟩ := eq
+  exact ⟨x,y,z,hl,rfl,rfl,rfl⟩
+
+private lemma dec_map (w : List ℕ) : Dec3 (w.map Nat.succ) ↔ Dec3 w := by
+  constructor
+  · intro h a b c hs hb
+    exact h _ _ _ (hs.map Nat.succ) (by omega)
+  · intro h a b c hs hb
+    obtain ⟨x,y,z,hz,rfl,rfl,rfl⟩ := lift_triple hs
+    exact h _ _ _ hz (by omega)
+
+private lemma rev_map (w : List ℕ) : Rev132 (w.map Nat.succ) ↔ Rev132 w := by
+  constructor
+  · intro h a b c hs hb
+    exact h _ _ _ (hs.map Nat.succ) (by omega)
+  · intro h a b c hs hb
+    obtain ⟨x,y,z,hz,rfl,rfl,rfl⟩ := lift_triple hs
+    exact h _ _ _ hz (by omega)
+
+private lemma ins_take_drop (w : List ℕ) (r : ℕ) :
+    (w.take r).map Nat.succ ++ (w.drop r).map Nat.succ = w.map Nat.succ := by
+  rw [←List.map_append,List.take_append_drop]
+
+private lemma dec_ins {w : List ℕ} (dn : w.Nodup) (r : ℕ) :
+    Dec3 (Ins w r) ↔ Dec3 w ∧ (w.take r).Pairwise (·<·) := by
+  have nd := dn.sublist (List.take_sublist r w)
+  constructor
+  · intro h
+    refine ⟨(dec_map _).mp (fun a b c hs hb => h a b c ?_ hb),?_⟩
+    · rw [Ins,sub_pivot]
+      exact Or.inl ((ins_take_drop w r).symm ▸ hs)
+    · apply List.pairwise_iff_forall_sublist.mpr
+      intro a b hs
+      have ne : a ≠ b := List.pairwise_iff_forall_sublist.mp nd hs
+      by_contra! ord
+      have rel : (0 : ℕ) < b+1 ∧ b+1 < a+1 := by omega
+      apply h (a+1) (b+1) 0 _ rel
+      apply (sub_zero (by omega) (by omega)).mpr
+      exact Or.inr ⟨rfl,hs.map Nat.succ⟩
+  · rintro ⟨h,hp⟩ a b c hs hb
+    rcases (sub_zero (by omega) (by omega)).mp hs with hs | ⟨_,hs⟩
+    · rw [ins_take_drop] at hs
+      exact (dec_map _).mpr h _ _ _ hs hb
+    · obtain ⟨l,hl,e⟩ := List.sublist_map_iff.mp hs
+      have hp' : ((w.take r).map Nat.succ).Pairwise (·<·) :=
+        hp.map _ (fun _ _ h => Nat.succ_lt_succ h)
+      have h' := List.pairwise_iff_forall_sublist.mp hp' hs
+      omega
+
+private lemma rev_ins {w : List ℕ} {r : ℕ} (hr : r ≤ w.length)
+    (hi : (w.take r).Pairwise (·<·)) :
+    Rev132 (Ins w r) ↔ Rev132 w ∧ r ≤ 1 := by
+  constructor
+  · intro h
+    refine ⟨(rev_map _).mp (fun a b c hs hb => h a b c ?_ hb),?_⟩
+    · rw [Ins,sub_pivot]
+      exact Or.inl ((ins_take_drop w r).symm ▸ hs)
+    · by_contra! bad
+      have len : (w.take r).length=r := by simp [hr]
+      generalize e : w.take r = p at len hi
+      rcases p with _|⟨a,_|⟨b,p⟩⟩
+      · simp at len; omega
+      · simp at len; omega
+      have pair : [a,b] <+ a::b::p := (List.prefix_append _ p).sublist
+      have lt := List.pairwise_iff_forall_sublist.mp hi pair
+      apply h (a+1) (b+1) 0
+      · apply (sub_zero (by omega) (by omega)).mpr
+        exact Or.inr ⟨rfl,e ▸ pair.map Nat.succ⟩
+      · omega
+  · rintro ⟨h,hs⟩ a b c sub hb
+    rcases (sub_zero (by omega) (by omega)).mp sub with ht | ⟨_,ht⟩
+    · rw [ins_take_drop] at ht
+      exact (rev_map _).mpr h _ _ _ ht hb
+    · have len := ht.length_le
+      simp [hr] at len
+      omega
+
+private lemma ins_length (w : List ℕ) (r : ℕ) : (Ins w r).length = w.length+1 := by
+  have h := congrArg List.length (List.take_append_drop r w)
+  simp only [List.length_append] at h
+  simp only [Ins,List.length_append,List.length_map,List.length_cons]
+  omega
+
+private lemma label_nil : Label [] 0 := by
+  refine ⟨by simp,?_⟩
+  intro r hr
+  simp at hr
+  simp [hr]
+
+private lemma label_ins {w : List ℕ} {d r : ℕ} (h : Label w d) (hr : r≤d) :
+    Label (Ins w r) (next d r) := by
+  have hd := h.1
+  have hw := hr.trans hd
+  constructor
+  · rw [ins_length]
+    unfold next
+    split <;> omega
+  · intro i hi
+    rw [ins_length] at hi
+    by_cases e : r=0
+    · subst r
+      simp only [next,Ins,List.take_zero,List.map_nil,List.nil_append,List.drop_zero]
+      cases i with
+      | zero => simp
+      | succ i =>
+        rw [List.take_succ_cons,List.pairwise_cons,←List.map_take]
+        simp only [List.mem_map,forall_exists_index,and_imp,forall_apply_eq_imp_iff₂,
+          Nat.zero_lt_succ,List.pairwise_map,Nat.succ_lt_succ_iff]
+        simpa using h.2 i (by omega)
+    · rw [next,if_neg e]
+      have tp : ((w.take r).map Nat.succ).length=r := by simp [hw]
+      have inc : ((w.take r).map Nat.succ).Pairwise (·<·) :=
+        ((h.2 r hw).mpr hr).map _ (fun _ _ hb => Nat.succ_lt_succ hb)
+      constructor
+      · intro hi'
+        by_contra! hir
+        have pre : (w.take r).map Nat.succ ++ [0] <+: (Ins w r).take i := by
+          have hpre : (w.take r).map Nat.succ ++ [0] <+: Ins w r := by
+            exact ⟨(w.drop r).map Nat.succ,by simp [Ins]⟩
+          obtain ⟨s,hs⟩ := hpre
+          have hlen : ((w.take r).map Nat.succ ++ [0]).length=r+1 := by simp only [List.length_append,List.length_singleton,tp]
+          have eq : (Ins w r).take (r+1) = (w.take r).map Nat.succ ++ [0] := by
+            rw [←hs,←hlen,List.take_left]
+          rw [←eq]
+          exact List.take_prefix_take_left (by omega)
+        have bad : ((w.take r).map Nat.succ ++ [0]).Pairwise (·<·) :=
+          hi'.sublist pre.sublist
+        rw [List.pairwise_append] at bad
+        have hne : (w.take r).map Nat.succ ≠ [] := by
+          intro z
+          rw [z] at tp
+          simp at tp
+          omega
+        obtain ⟨a,ha⟩ := List.exists_mem_of_ne_nil ((w.take r).map Nat.succ) hne
+        have := bad.2.2 a ha 0 (by simp)
+        omega
+      · intro hir
+        rw [Ins,List.take_append_of_le_length (hir.trans_eq tp.symm)]
+        exact inc.sublist (List.take_sublist _ _)

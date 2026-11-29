@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+cd "$(dirname "$0")"
+{ printf '%s\n' 'import OMAStatements.S_oeis_a273821' '' '/-!' 'Read each permutation from right to left and insert successive new minima.' 'For 123 avoidance, the allowed slots are the increasing initial segment.' 'Only its first two slots preserve 132 avoidance among all entries inserted' 'so far. Track that initial run of choices by a second power-series variable.' '-/' '' 'open scoped List' 'namespace OMA.TopPatterns' 'open OMA.S_oeis_a273821'; cat TopBridge.part TopStruct.part TopPaths.part TopSeries.part; } > TopPatterns.lean
+./run "$(realpath TopPatterns.lean)" > top.log 2>&1

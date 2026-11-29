@@ -1,0 +1,6 @@
+#!/bin/bash
+set -eu
+d=$(cd "$(dirname "$0")" && pwd)
+cd "$d/../late/fc"
+export PATH="$HOME/.elan/bin:$PATH"
+exec lake env lean "$@"

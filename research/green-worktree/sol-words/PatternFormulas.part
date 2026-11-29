@@ -1,0 +1,130 @@
+
+private lemma count_step {k n : ℕ} (hk : 0 < k) (hn : k-1 ≤ n) :
+    count k (n+1) = count k n + ∑ i ∈ Finset.range (k-1), count k i * count (k-(i+1)) (n-i) := by
+  rw [count_split hk,Finset.sum_range_succ]
+  simp only [Nat.sub_self,count_zero,mul_one]
+  rw [add_comm]
+  congr 1
+  symm
+  apply Finset.sum_subset (Finset.range_mono hn)
+  intro i hi ho
+  have hi' := Finset.mem_range.mp hi
+  have hbudget : k-(i+1)=0 := by
+    have ho' : k-1 ≤ i := by simpa using ho
+    omega
+  have hlen : n-i = (n-i-1)+1 := by omega
+  rw [hbudget,hlen,count_no_budget,mul_zero]
+
+private lemma count_single {k : ℕ} (hk : 0 < k) : count k 1 = 1 := by
+  simpa [count_zero] using count_split (n := 0) hk
+
+private lemma count_pair {k : ℕ} (hk : 2 ≤ k) : count k 2 = 2 := by
+  rw [count_split (n := 1) (by omega : 0<k)]
+  norm_num [Finset.sum_range_succ,count_single (by omega : 0<k),count_single (by omega : 0<k-1),count_zero]
+
+private lemma count_one (n : ℕ) : count 1 n = 1 := by
+  induction n with
+  | zero => exact count_zero _
+  | succ n ih =>
+    rw [count_step (k := 1) (by decide) (by omega)]
+    simpa using ih
+
+private lemma count_two (n : ℕ) (hn : 1 ≤ n) : count 2 n = n := by
+  induction n with
+  | zero => omega
+  | succ n ih =>
+    cases n with
+    | zero => exact count_single (by decide)
+    | succ n =>
+      rw [count_step (k := 2) (by decide) (by omega), ih (by omega)]
+      norm_num [Finset.sum_range_succ,count_zero,count_one]
+
+private lemma count_three (n : ℕ) (hn : 2 ≤ n) :
+    2*(count 3 n : ℤ) = (n:ℤ)*(n+1)-2 := by
+  induction n with
+  | zero => omega
+  | succ n ih =>
+    by_cases h : n=1
+    · subst n
+      rw [count_pair (by decide : 2 ≤ 3)]
+      norm_num
+    · have hn' : 2≤n := by omega
+      rw [count_step (k := 3) (by decide) (by omega)]
+      norm_num [Finset.sum_range_succ,count_zero,count_single (by decide : 0<3),count_one,count_two n (by omega)]
+      push_cast
+      linear_combination ih hn'
+
+private lemma count_four (n : ℕ) (hn : 3 ≤ n) :
+    6*(count 4 n : ℤ) = ((n:ℤ)+3)*((n:ℤ)^2-4) := by
+  induction n with
+  | zero => omega
+  | succ n ih =>
+    by_cases h : n=2
+    · subst n
+      rw [count_step (k := 4) (by decide) (by decide)]
+      norm_num [Finset.sum_range_succ,count_zero,count_single (by decide : 0<4),
+        count_single (by decide : 0<2),count_pair (by decide : 2≤4),count_pair (by decide : 2≤3),count_one]
+    · have hn' : 3≤n := by omega
+      rw [count_step (k := 4) (by decide) (by omega)]
+      norm_num [Finset.sum_range_succ,count_zero,count_single (by decide : 0<4),
+        count_pair (by decide : 2≤4),count_one,count_two (n-1) (by omega)]
+      push_cast
+      rw [Nat.cast_sub (by omega : 1 ≤ n)]
+      linear_combination ih hn' + 3*count_three n (by omega)
+
+private lemma closedForm (n : ℕ) (hn : 3 ≤ n) :
+    A212346 n = (n+3)*(n^2-4)/6 := by
+  rw [coeff_as_count]
+  have h := count_four n hn
+  have hn' : 4 ≤ n^2 := by nlinarith
+  have e : 6*count 4 n = (n+3)*(n^2-4) := by
+    exact_mod_cast (by rw [Nat.cast_sub hn']; exact h :
+      (6 : ℤ)*(count 4 n : ℤ) = ((n:ℤ)+3)*((n^2-4:ℕ):ℤ))
+  omega
+
+private lemma recurrence (n : ℕ) (hn : 6 < n) :
+    (A212346 n : ℤ) = 4*(A212346 (n-1):ℤ)-6*(A212346 (n-2):ℤ)+
+      4*(A212346 (n-3):ℤ)-(A212346 (n-4):ℤ) := by
+  simp only [coeff_as_count]
+  have h0 := count_four n (by omega)
+  have h1 := count_four (n-1) (by omega)
+  have h2 := count_four (n-2) (by omega)
+  have h3 := count_four (n-3) (by omega)
+  have h4 := count_four (n-4) (by omega)
+  rw [Nat.cast_sub (by omega : 1≤n)] at h1
+  rw [Nat.cast_sub (by omega : 2≤n)] at h2
+  rw [Nat.cast_sub (by omega : 3≤n)] at h3
+  rw [Nat.cast_sub (by omega : 4≤n)] at h4
+  linear_combination (norm := ring_nf) (h0-4*h1+6*h2-4*h3+h4) / 6
+
+open PowerSeries
+
+private lemma generating :
+    ((X-(1:PowerSeries ℤ))^4*gfA212346) =
+      2*X^6-5*X^5+3*X^4-X^3+4*X^2-3*X+1 := by
+  have left :
+      ((X-(1:PowerSeries ℤ))^4*gfA212346) =
+        X^4*gfA212346 - PowerSeries.C 4*(X^3*gfA212346) +
+        PowerSeries.C 6*(X^2*gfA212346) - PowerSeries.C 4*(X^1*gfA212346) +
+        gfA212346 := by simp only [map_ofNat]; ring
+  have right : (2*X^6-5*X^5+3*X^4-X^3+4*X^2-3*X+1 : PowerSeries ℤ) =
+      PowerSeries.C 2*X^6-PowerSeries.C 5*X^5+PowerSeries.C 3*X^4-X^3+
+        PowerSeries.C 4*X^2-PowerSeries.C 3*X+1 := by simp only [map_ofNat]
+  rw [left,right]
+  apply PowerSeries.ext
+  intro n
+  by_cases h : 6 < n
+  · have hne : ∀ k ≤ 6, n ≠ k := by intro k hk; omega
+    simp only [map_add,map_sub,PowerSeries.coeff_X_pow_mul',if_pos (show 4≤n by omega),
+      if_pos (show 3≤n by omega),if_pos (show 2≤n by omega),if_pos (show 1≤n by omega),
+      PowerSeries.coeff_C_mul,PowerSeries.coeff_X_pow,PowerSeries.coeff_X,
+      PowerSeries.coeff_one,if_neg (hne 6 (by decide)),if_neg (hne 5 (by decide)),
+      if_neg (hne 4 (by decide)),if_neg (hne 3 (by decide)),if_neg (hne 2 (by decide)),
+      if_neg (hne 1 (by decide)),if_neg (hne 0 (by decide)),mul_zero,add_zero,sub_zero,
+      gfA212346,PowerSeries.coeff_mk]
+    rw [recurrence n h]
+    ring
+  · interval_cases n <;> norm_num [PowerSeries.coeff_X_pow_mul',PowerSeries.coeff_C_mul,
+      PowerSeries.coeff_X_pow,PowerSeries.coeff_X,PowerSeries.coeff_one,gfA212346,
+      closedForm _ (by decide),coeff_as_count,count_zero,count_single (by decide : 0<4),
+      count_pair (by decide : 2≤4)]

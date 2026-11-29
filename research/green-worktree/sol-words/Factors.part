@@ -1,0 +1,110 @@
+
+private def factorsAt (w : List Bool) (l : ℕ) : Finset (List Bool) :=
+  (Finset.range (w.length-l+1)).image fun i => (w.drop i).take l
+
+private lemma mem_factorsAt {w : List Bool} {l : ℕ} (hl : l ≤ w.length) {v : List Bool} :
+    v ∈ factorsAt w l ↔ v.length=l ∧ v <:+: w := by
+  constructor
+  · intro h
+    obtain ⟨i,hi,rfl⟩ := Finset.mem_image.mp h
+    have hib := Finset.mem_range.mp hi
+    exact ⟨by simp [Nat.min_eq_left (by simp; omega : l ≤ (w.drop i).length)],
+      (List.take_prefix l (w.drop i)).isInfix.trans (List.drop_suffix i w).isInfix⟩
+  · rintro ⟨h,hi⟩
+    obtain ⟨i,hbound,he⟩ := OMA.A094913aux.infix_eq_take_drop hi
+    rw [h] at hbound he
+    exact Finset.mem_image.mpr ⟨i,Finset.mem_range.mpr (by omega),he.symm⟩
+
+private lemma total_card (w : List Bool) :
+    Set.ncard {v : List Bool | v ≠ [] ∧ v <:+: w} =
+      ∑ l ∈ Finset.Icc 1 w.length, (factorsAt w l).card := by
+  let all := (Finset.Icc 1 w.length).biUnion (factorsAt w)
+  have he : {v : List Bool | v ≠ [] ∧ v <:+: w} = (all : Set (List Bool)) := by
+    ext v
+    simp only [Set.mem_setOf_eq, Finset.mem_coe, all,Finset.mem_biUnion,Finset.mem_Icc]
+    constructor
+    · rintro ⟨hv,hi⟩
+      exact ⟨v.length,⟨List.length_pos_iff.mpr hv,hi.length_le⟩,
+        (mem_factorsAt hi.length_le).mpr ⟨rfl,hi⟩⟩
+    · rintro ⟨l,⟨hl₁,hl₂⟩,h⟩
+      obtain ⟨e,hh⟩ := (mem_factorsAt hl₂).mp h
+      exact ⟨List.length_pos_iff.mp (by omega),hh⟩
+  rw [he,Set.ncard_coe_finset]
+  apply Finset.card_biUnion
+  intro x hx y hy hxy
+  apply Finset.disjoint_left.mpr
+  intro v hvx hvy
+  have h₁ := ((mem_factorsAt (Finset.mem_Icc.mp hx).2).mp hvx).1
+  have h₂ := ((mem_factorsAt (Finset.mem_Icc.mp hy).2).mp hvy).1
+  exact hxy (h₁.symm.trans h₂)
+
+private lemma small_factors {k l : ℕ} {s t : Word k} {es : List (Word (k+1))}
+    (hw : Walk (@edgePrefix k) (@suffix k) s t es)
+    (hv : ∀ v, visits (@suffix k) s es v) (hl : l ≤ k) :
+    2^l ≤ (factorsAt (linearWord s es) l).card := by
+  classical
+  have hlen : l ≤ (linearWord s es).length := by rw [linearWord_len]; omega
+  let pool := (Finset.univ : Finset (Word l)).image Subtype.val
+  have hc : pool.card = 2^l := by
+    unfold pool
+    rw [Finset.card_image_of_injective _ Subtype.val_injective,Finset.card_univ,card_word]
+  rw [←hc]
+  apply Finset.card_le_card
+  intro v hm
+  obtain ⟨u,_,rfl⟩ := Finset.mem_image.mp hm
+  let a : Word k := ⟨u.1 ++ List.replicate (k-l) false, by simp [u.2,Nat.add_sub_of_le hl]⟩
+  have hi := trail_visits hw (hv a)
+  exact (mem_factorsAt hlen).mpr ⟨u.2,(List.prefix_append _ _).isInfix.trans hi⟩
+
+private lemma long_factors {k l : ℕ} {s t : Word k} {es : List (Word (k+1))}
+    (hw : Walk (@edgePrefix k) (@suffix k) s t es) (hn : es.Nodup)
+    (h : k < l) (hl : l ≤ (linearWord s es).length) :
+    (linearWord s es).length-l+1 ≤ (factorsAt (linearWord s es) l).card := by
+  unfold factorsAt
+  rw [Finset.card_image_of_injOn,Finset.card_range]
+  intro i hi j hj eq
+  have hil := Finset.mem_range.mp hi
+  have hjl := Finset.mem_range.mp hj
+  rw [linearWord_len] at hil hjl
+  have it : i < es.length := by omega
+  have jt : j < es.length := by omega
+  have eq' := congrArg (List.take (k+1)) eq
+  rw [List.take_take,List.take_take,Nat.min_eq_left (by omega : k+1 ≤ l)] at eq'
+  rw [trail_edges hw ⟨i,it⟩,trail_edges hw ⟨j,jt⟩] at eq'
+  exact congrArg Fin.val (hn.get_inj_iff.mp (Subtype.ext eq'))
+
+private lemma choose_order (n : ℕ) : ∃ k : ℕ, k ≤ n ∧ 2^k-1 ≤ n-k ∧ n-k ≤ 2^(k+1) := by
+  let P (k : ℕ) := n+1 < 2^(k+1)+(k+1)
+  have nonempty : ∃ k, P k := ⟨n,by dsimp [P]; have := pow_pos (by decide : 0 < (2:ℕ)) (n+1); omega⟩
+  let k := Nat.find nonempty
+  have up : P k := Nat.find_spec nonempty
+  have low : 2^k+k ≤ n+1 := by
+    cases h : k with
+    | zero => simp
+    | succ j =>
+      have no := Nat.find_min nonempty (show j < Nat.find nonempty by change j<k; omega)
+      exact Nat.le_of_not_gt no
+  have powPos := pow_pos (by decide : 0 < (2:ℕ)) k
+  refine ⟨k,by omega,by omega,?_⟩
+  dsimp [P] at up
+  omega
+
+theorem optimal (n : ℕ) : ∃ u : Fin n → Bool,
+    (∑ l ∈ Finset.Icc 1 n, min (2^l) (n-l+1)) ≤
+      Set.ncard {v : List Bool | v ≠ [] ∧ v <:+: List.ofFn u} := by
+  obtain ⟨k,hk,lower,upper⟩ := choose_order n
+  obtain ⟨s,t,es,hw,hn,hlen,hv⟩ := exact_trail k (n-k) lower upper
+  have hW : (linearWord s es).length = n := by
+    rw [linearWord_len,hlen]
+    omega
+  let word : Word n := ⟨linearWord s es,hW⟩
+  obtain ⟨u,hu⟩ := (wordEquiv n).surjective word
+  refine ⟨u,?_⟩
+  have he : List.ofFn u = linearWord s es := congrArg Subtype.val hu
+  rw [he,total_card,hW]
+  apply Finset.sum_le_sum
+  intro l hl
+  by_cases h : l ≤ k
+  · exact (min_le_left _ _).trans (small_factors hw hv h)
+  · rw [←hW]
+    exact (min_le_right _ _).trans (long_factors hw hn (by omega) (by rw [hW]; exact (Finset.mem_Icc.mp hl).2))

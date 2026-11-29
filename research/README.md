@@ -11,3 +11,5 @@ This branch preserves mathematical source from the local worktrees as of 29 Nove
 | Green 14 | [Alternative two-case decomposition](green-worktree/late/split/check) for the target of [upstream PR 55912](https://github.com/lefttosolve2/open-math-agents/pull/55912). Both certificates and the reduction passed the local project checker. |
 
 The two source trees preserve their original working-directory layout. Most scripts were written to run with the original project checkout and its pinned Lean dependencies. The official examples are under the upstream repository’s proofs and reductions directories.
+
+The [upstream submission inventory](submissions.md) links the proof branches, pending dependencies and pull requests.

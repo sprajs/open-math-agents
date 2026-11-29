@@ -1,0 +1,132 @@
+
+lemma source_target_of_overlap {k : ℕ} {e f : Word (k+1)} (eq : suffix e = edgePrefix f) :
+    suffix (snoc e (f.1.getLastD false)) = f := by
+  apply Subtype.ext
+  change (e.1 ++ [f.1.getLastD false]).tail = f.1
+  have he : e.1 ≠ [] := by
+    intro h
+    have hh := e.2
+    simp [h] at hh
+  rw [List.tail_append_of_ne_nil he]
+  have h := congrArg Subtype.val eq
+  change e.1.tail = f.1.take k at h
+  rw [h]
+  exact (congrArg Subtype.val (word_snoc f)).symm
+
+lemma linePath {k : ℕ} {e : Word (k+1)} {es : List (Word (k+1))} {t : Word k}
+    (walk : Walk (@edgePrefix k) (@suffix k) (suffix e) t es) (nd : (e::es).Nodup) :
+    ∃ last route, Walk (@edgePrefix (k+1)) (@suffix (k+1)) e last route ∧
+      route.Nodup ∧ route.length = es.length ∧
+      (∀ v ∈ e::es, visits (@suffix (k+1)) e route v) ∧
+      ∀ f ∈ route, edgePrefix f ∈ e::es := by
+  induction es generalizing e with
+  | nil =>
+    exact ⟨e,[],rfl,List.nodup_nil,rfl,by simp [visits,eq_comm],by simp⟩
+  | cons f fs ih =>
+    obtain ⟨last,route,hr,hnd,hsize,hv,hs⟩ := ih walk.2 (List.nodup_cons.mp nd).2
+    let edge := snoc e (f.1.getLastD false)
+    have he : edgePrefix edge=e := prefix_snoc e _
+    have hf : suffix edge=f := source_target_of_overlap walk.1.symm
+    have hwalk : Walk (@edgePrefix (k+1)) (@suffix (k+1)) e last (edge::route) := by
+      exact ⟨he,hf.symm ▸ hr⟩
+    have noDup : (edge::route).Nodup := List.nodup_cons.mpr ⟨fun hm =>
+      (List.nodup_cons.mp nd).1 (he ▸ hs edge hm), hnd⟩
+    refine ⟨last,edge::route,hwalk,noDup,by simp [hsize],?_,?_⟩
+    · intro v hm
+      rcases List.mem_cons.mp hm with rfl | hm
+      · exact Or.inl rfl
+      · rcases hv _ hm with h | ⟨g,hg,eq⟩
+        · exact Or.inr ⟨edge,by simp,hf.trans h.symm⟩
+        · exact Or.inr ⟨g,by simp [hg],eq⟩
+    · intro g hg
+      rcases List.mem_cons.mp hg with rfl | hg
+      · simp [he]
+      · exact List.mem_cons_of_mem _ (hs g hg)
+
+lemma hamilton (k : ℕ) :
+    ∃ s t : Word k, ∃ es : List (Word (k+1)),
+      Walk (@edgePrefix k) (@suffix k) s t es ∧ es.Nodup ∧
+      es.length = 2^k-1 ∧ ∀ v, visits (@suffix k) s es v := by
+  classical
+  cases k with
+  | zero =>
+    let v : Word 0 := ⟨[],rfl⟩
+    refine ⟨v,v,[],rfl,List.nodup_nil,by simp,fun w => Or.inl ?_⟩
+    apply Subtype.ext
+    simpa [v] using w.2
+  | succ k =>
+    obtain ⟨s,t,l,hl,nd,all⟩ := euler k
+    have eq : l.toFinset = Finset.univ := by
+      ext e
+      simp [all]
+    have hlen : l.length=2^(k+1) := by
+      simpa [List.toFinset_card_of_nodup nd,card_word] using congrArg Finset.card eq
+    cases l with
+    | nil => simp at all
+    | cons e es =>
+      obtain ⟨last,route,hr,hnd,hsize,hv,_⟩ := linePath hl.2 nd
+      exact ⟨e,last,route,hr,hnd,by simp only [List.length_cons] at hlen; omega,fun v => hv v (all v)⟩
+
+lemma exact_trail (k m : ℕ) (lower : 2^k-1 ≤ m) (upper : m ≤ 2^(k+1)) :
+    ∃ s t : Word k, ∃ es : List (Word (k+1)),
+      Walk (@edgePrefix k) (@suffix k) s t es ∧ es.Nodup ∧
+      es.length = m ∧ ∀ v, visits (@suffix k) s es v := by
+  obtain ⟨s,t,l,hw,hn,hlen,hv⟩ := hamilton k
+  obtain ⟨s',t',l',hw',hn',hlen',hv'⟩ := extend_to (@edgePrefix k) (@suffix k)
+    (balanced k) (reachable k) hw hn (m-l.length) (by rw [card_word]; omega)
+  exact ⟨s',t',l',hw',hn',by omega,fun v => hv' _ (hv v)⟩
+
+def lastBit {k : ℕ} (e : Word (k+1)) : Bool := e.1.getLastD false
+
+def linearWord {k : ℕ} (s : Word k) (es : List (Word (k+1))) : List Bool :=
+  s.1 ++ es.map lastBit
+
+lemma linearWord_len {k : ℕ} (s : Word k) (es : List (Word (k+1))) :
+    (linearWord s es).length = k+es.length := by simp [linearWord,s.2]
+
+lemma linearWord_step {k : ℕ} {s : Word k} {e : Word (k+1)} {es : List (Word (k+1))}
+    (h : edgePrefix e=s) : linearWord s (e::es) = e.1 ++ es.map lastBit := by
+  calc
+    _ = (snoc s (lastBit e)).1 ++ es.map lastBit := by simp [linearWord,snoc]
+    _ = _ := by rw [←h,←word_snoc e]
+
+lemma linearWord_tail {k : ℕ} {s : Word k} {e : Word (k+1)} {es : List (Word (k+1))}
+    (h : edgePrefix e=s) : (linearWord s (e::es)).tail = linearWord (suffix e) es := by
+  rw [linearWord_step h, List.tail_append_of_ne_nil]
+  · rfl
+  · intro h
+    have he := e.2
+    simp [h] at he
+
+lemma trail_edges {k : ℕ} {s t : Word k} {es : List (Word (k+1))}
+    (hw : Walk (@edgePrefix k) (@suffix k) s t es) (i : Fin es.length) :
+    ((linearWord s es).drop i.val).take (k+1) = (es.get i).1 := by
+  induction es generalizing s with
+  | nil => exact Fin.elim0 i
+  | cons e es ih =>
+    cases i using Fin.cases with
+    | zero =>
+      simp only [Fin.val_zero,List.drop_zero,List.get_cons_zero]
+      rw [linearWord_step hw.1,←e.2,List.take_left]
+    | succ j =>
+      rw [Fin.val_succ,←List.drop_tail,linearWord_tail hw.1]
+      exact ih hw.2 j
+
+lemma trail_visits {k : ℕ} {s t : Word k} {es : List (Word (k+1))}
+    (hw : Walk (@edgePrefix k) (@suffix k) s t es) {v : Word k}
+    (hv : visits (@suffix k) s es v) : v.1 <:+: linearWord s es := by
+  induction es generalizing s with
+  | nil =>
+    have : v=s := by simpa [visits] using hv
+    simp [this,linearWord]
+  | cons e es ih =>
+    rcases hv with rfl | ⟨f,hf,eq⟩
+    · exact (List.prefix_append _ _).isInfix
+    · have hv' : visits (@suffix k) (suffix e) es v := by
+        rcases List.mem_cons.mp hf with rfl | hf
+        · exact Or.inl eq.symm
+        · exact Or.inr ⟨f,hf,eq⟩
+      have hi := ih hw.2 hv'
+      rw [←linearWord_tail hw.1] at hi
+      exact hi.trans (List.tail_suffix _).isInfix
+

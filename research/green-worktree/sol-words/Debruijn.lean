@@ -1,5 +1,19 @@
 import OMAReductions.R_oeis_a094913_R1
 
+/-!
+A directed de Bruijn graph has a vertex for every word of length `k` and
+an edge for every word of length `k + 1`. The latter's prefix and suffix
+are its endpoints. An Euler trail in order `k - 1` yields a path through
+all vertices in order `k`. A trail with unused edges can be extended by
+one edge, rotating it first if it is closed and its endpoint is exhausted.
+The resulting word contains all length-`k` factors and has distinct
+length-`k + 1` windows. This attains the upper bound at every factor length.
+
+The de Bruijn construction is from Flaxman, Harrow and Sorkin,
+“Strings with Maximally Many Distinct Subsequences and Substrings,”
+The Electronic Journal of Combinatorics 11 (2004), R8, Theorem 8.
+-/
+
 namespace OMA.OptimalBinaryFactors
 
 open scoped Classical
@@ -82,6 +96,7 @@ open Classical in
 noncomputable def degree (endpt : G → V) (v : V) : ℕ :=
   ((Finset.univ : Finset G).filter (endpt · = v)).card
 
+omit [Fintype G] in
 lemma used_cons (endpt : G → V) {l : List G} {e : G} (hn : e ∉ l) (v : V) :
     usedAt endpt (e :: l) v = usedAt endpt l v + if endpt e=v then 1 else 0 := by
   classical
@@ -91,6 +106,7 @@ lemma used_cons (endpt : G → V) {l : List G} {e : G} (hn : e ∉ l) (v : V) :
   · simp [hv,Finset.card_insert_of_notMem he]
   · simp [hv]
 
+omit [Fintype G] in
 lemma flow {s t : V} {l : List G} (h : Walk src dst s t l) (nd : l.Nodup) (v : V) :
     usedAt src l v + (if t=v then 1 else 0) =
       usedAt dst l v + (if s=v then 1 else 0) := by
@@ -123,6 +139,7 @@ lemma exists_unused_out (l : List G) (v : V)
     exact Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr (nh _ hv),hv⟩
   omega
 
+omit [Fintype G] in
 lemma visited_closed {s t : V} {l r : List G} (h : Walk src dst s t r)
     (hs : visits dst s l s)
     (next : ∀ e, visits dst s l (src e) → visits dst s l (dst e)) :
@@ -205,7 +222,7 @@ end DirectedTrails
 
 
 /-- The vertices of the order-k graph are length-k words, and its edges are
-length-(k+1) words with edgePrefix and suffix as the incidence endpoints. -/
+length-(k+1) words with prefix and suffix as the incidence endpoints. -/
 abbrev Word (k : ℕ) := {w : List Bool // w.length = k}
 
 noncomputable def wordEquiv (k : ℕ) : (Fin k → Bool) ≃ Word k where
@@ -287,7 +304,8 @@ lemma balanced (k : ℕ) (u : Word k) : degree (@edgePrefix k) u = degree (@suff
       simpa only [snoc_bit] using congrArg (fun w : Word (k+1) => w.1.getLastD false) h
     · intro w hw
       refine ⟨w.1.getLastD false,Finset.mem_univ _,?_⟩
-      rw [←(Finset.mem_filter.mp hw).2]
+      simp only [Finset.mem_filter,Finset.mem_univ,true_and] at hw
+      rw [←hw]
       exact (word_snoc w).symm
   have right : degree (@suffix k) u = (Finset.univ : Finset Bool).card := by
     symm
@@ -299,7 +317,8 @@ lemma balanced (k : ℕ) (u : Word k) : degree (@edgePrefix k) u = degree (@suff
       simpa only [prepend_bit] using congrArg (fun w : Word (k+1) => w.1.headD false) h
     · intro w hw
       refine ⟨w.1.headD false,Finset.mem_univ _,?_⟩
-      rw [←(Finset.mem_filter.mp hw).2]
+      simp only [Finset.mem_filter,Finset.mem_univ,true_and] at hw
+      rw [←hw]
       exact (word_prepend w).symm
   exact left.trans right.symm
 
@@ -321,7 +340,7 @@ lemma reachable (k : ℕ) (u v : Word k) : ∃ walk, Walk (@edgePrefix k) (@suff
   have e : w=v := by
     apply Subtype.ext
     rw [eq]
-    simpa only [u.2,v.2] using List.drop_append_length u.1 v.1
+    simpa only [u.2,v.2] using (List.drop_append_length (l₁ := u.1) (l₂ := v.1))
   exact e ▸ hw
 
 lemma euler (k : ℕ) :
@@ -486,7 +505,7 @@ private lemma mem_factorsAt {w : List Bool} {l : ℕ} (hl : l ≤ w.length) {v :
   · intro h
     obtain ⟨i,hi,rfl⟩ := Finset.mem_image.mp h
     have hib := Finset.mem_range.mp hi
-    exact ⟨by simp [Nat.min_eq_left (by simp; omega : l ≤ (w.drop i).length)],
+    exact ⟨by simp; omega,
       (List.take_prefix l (w.drop i)).isInfix.trans (List.drop_suffix i w).isInfix⟩
   · rintro ⟨h,hi⟩
     obtain ⟨i,hbound,he⟩ := OMA.A094913aux.infix_eq_take_drop hi
@@ -499,7 +518,7 @@ private lemma total_card (w : List Bool) :
   let all := (Finset.Icc 1 w.length).biUnion (factorsAt w)
   have he : {v : List Bool | v ≠ [] ∧ v <:+: w} = (all : Set (List Bool)) := by
     ext v
-    simp only [Set.mem_setOf_eq, Finset.mem_coe, all,Finset.mem_biUnion,Finset.mem_Icc]
+    simp only [Set.mem_ofPred_eq, Finset.mem_coe, all,Finset.mem_biUnion,Finset.mem_Icc]
     constructor
     · rintro ⟨hv,hi⟩
       exact ⟨v.length,⟨List.length_pos_iff.mpr hv,hi.length_le⟩,
@@ -543,7 +562,7 @@ private lemma long_factors {k l : ℕ} {s t : Word k} {es : List (Word (k+1))}
   intro i hi j hj eq
   have hil := Finset.mem_range.mp hi
   have hjl := Finset.mem_range.mp hj
-  rw [linearWord_len] at hil hjl
+  rw [linearWord_len] at hil hjl hl
   have it : i < es.length := by omega
   have jt : j < es.length := by omega
   have eq' := congrArg (List.take (k+1)) eq

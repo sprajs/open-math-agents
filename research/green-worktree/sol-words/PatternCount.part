@@ -1,0 +1,134 @@
+
+open Classical in
+private noncomputable def valid (k n : ℕ) : Finset (List ℕ) :=
+  (List.range n).permutations.toFinset.filter (Good k)
+
+private lemma mem_valid {k n : ℕ} {l : List ℕ} :
+    l ∈ valid k n ↔ IsPerm n l ∧ Good k l := by
+  classical
+  simp [valid,List.mem_permutations]
+
+private noncomputable def count (k n : ℕ) : ℕ := (valid k n).card
+
+private lemma good_nil (k : ℕ) : Good k [] := by
+  constructor
+  · intro a b c h
+    simp at h
+  · intro p c q h
+    have := congrArg List.length h
+    simp at this
+
+private lemma count_zero (k : ℕ) : count k 0 = 1 := by
+  have eq : valid k 0 = {[]} := by
+    ext w
+    simp only [mem_valid,Finset.mem_singleton]
+    constructor
+    · intro h
+      simpa using perm_size h.1
+    · rintro rfl
+      exact ⟨List.Perm.nil,good_nil k⟩
+  simp [count,eq]
+
+private lemma count_no_budget (n : ℕ) : count 0 (n+1) = 0 := by
+  have eq : valid 0 (n+1) = ∅ := by
+    ext w
+    simp only [mem_valid,Finset.notMem_empty,iff_false]
+    rintro ⟨perm,_,h⟩
+    cases w with
+    | nil => have eq := perm_size perm; simp at eq
+    | cons x w => exact (not_lt_zero _) (h [] x w rfl)
+  simp [count,eq]
+
+private def combine (i j : ℕ) (l r : List ℕ) : List ℕ :=
+  l.map (·+j) ++ (i+j)::r
+
+private noncomputable def tagged (k n : ℕ) : Finset (ℕ × (List ℕ × List ℕ)) :=
+  open Classical in
+  (Finset.range (n+1)).biUnion fun i =>
+    ((valid k i).product (valid (k-(i+1)) (n-i))).image (fun lr => (i,lr))
+
+private lemma mem_tagged {k n i : ℕ} {l r : List ℕ} :
+    (i,l,r) ∈ tagged k n ↔ i ≤ n ∧ l ∈ valid k i ∧ r ∈ valid (k-(i+1)) (n-i) := by
+  classical
+  simp [tagged,Prod.ext_iff,Nat.lt_succ_iff]
+
+private lemma count_split {k n : ℕ} (hk : 0 < k) :
+    count k (n+1) = ∑ i ∈ Finset.range (n+1), count k i * count (k-(i+1)) (n-i) := by
+  classical
+  have htag : (tagged k n).card = ∑ i ∈ Finset.range (n+1),
+      count k i * count (k-(i+1)) (n-i) := by
+    unfold tagged
+    rw [Finset.card_biUnion]
+    · apply Finset.sum_congr rfl
+      intro i _
+      rw [Finset.card_image_of_injective _ (fun _ _ e => (Prod.mk.inj e).2)]
+      exact Finset.card_product _ _
+    · intro i _ j _ hn
+      apply Finset.disjoint_left.mpr
+      rintro v hi hj
+      obtain ⟨u,_,rfl⟩ := Finset.mem_image.mp hi
+      obtain ⟨u',_,e⟩ := Finset.mem_image.mp hj
+      exact hn (Prod.mk.inj e).1.symm
+  rw [←htag]
+  symm
+  apply Finset.card_bij (fun x _ => combine x.1 (n-x.1) x.2.1 x.2.2)
+  · rintro ⟨i,l,r⟩ h
+    obtain ⟨hi,hl,hr⟩ := mem_tagged.mp h
+    obtain ⟨hp,hgl⟩ := mem_valid.mp hl
+    obtain ⟨hq,hgr⟩ := mem_valid.mp hr
+    apply mem_valid.mpr
+    have eq : i+(n-i)=n := Nat.add_sub_of_le hi
+    exact ⟨by simpa only [combine,eq] using combine_perm hp hq,combine_good hk hp hq hgl hgr⟩
+  · rintro ⟨i,l,r⟩ h ⟨j,l',r'⟩ h' e
+    obtain ⟨hi,hl,hr⟩ := mem_tagged.mp h
+    obtain ⟨hj,hl',hr'⟩ := mem_tagged.mp h'
+    have pl := (mem_valid.mp hl).1
+    have pr := (mem_valid.mp hr).1
+    have pl' := (mem_valid.mp hl').1
+    have pr' := (mem_valid.mp hr').1
+    change combine i (n-i) l r = combine j (n-j) l' r' at e
+    simp only [combine,Nat.add_sub_of_le hi,Nat.add_sub_of_le hj] at e
+    have leftBound {a b : ℕ} {w : List ℕ} (ha : IsPerm a w) :
+        ∀ x ∈ w.map (·+b), x < a+b := by
+      intro x hx
+      obtain ⟨z,hz,rfl⟩ := List.mem_map.mp hx
+      exact Nat.add_lt_add_right ((perm_mem ha).mp hz) _
+    have line :
+        l.map (·+(n-i)) = l'.map (·+(n-j)) ∧ r=r' := by
+      rcases List.append_eq_append_iff.mp e with ⟨s,he,hs⟩ | ⟨s,he,hs⟩
+      · cases s with
+        | nil => exact ⟨by simpa using he.symm,(List.cons.inj (by simpa using hs)).2⟩
+        | cons x xs =>
+          have ex := (List.cons.inj hs).1
+          have hmem : x ∈ l'.map (·+(n-j)) := by simp [he]
+          have ht := leftBound pl' x hmem
+          omega
+      · cases s with
+        | nil => exact ⟨by simpa using he,(List.cons.inj (by simpa using hs)).2.symm⟩
+        | cons x xs =>
+          have ex := (List.cons.inj hs).1
+          have hmem : x ∈ l.map (·+(n-i)) := by simp [he]
+          have ht := leftBound pl x hmem
+          omega
+    have same : i=j := by
+      have eq := congrArg List.length line.1
+      simpa [perm_size pl,perm_size pl'] using eq
+    subst j
+    have left : l=l' := by
+      apply List.map_injective (f := (·+(n-i))) (fun _ _ e => by omega)
+      exact line.1
+    simp only [left,line.2]
+  · intro w hw
+    obtain ⟨hp,hg⟩ := mem_valid.mp hw
+    have maxIn : n ∈ w := (perm_mem hp).mpr (by omega)
+    obtain ⟨l,r,rfl⟩ := List.append_of_mem maxIn
+    have hlr : l.length+r.length=n := by have e := perm_size hp; simp at e; omega
+    obtain ⟨hr,hl,hgl,hgr,back⟩ := split_good hp hg
+    have hi : l.length ≤ n := by omega
+    have hj : n-l.length=r.length := by omega
+    refine ⟨(l.length,l.map (·-r.length),r),mem_tagged.mpr ⟨hi,mem_valid.mpr ⟨hl,hgl⟩,?_⟩,?_⟩
+    · rw [hj]
+      exact mem_valid.mpr ⟨hr,hgr⟩
+    · change combine l.length (n-l.length) (l.map (·-r.length)) r = l++n::r
+      rw [hj,combine,hlr,←back]
+
